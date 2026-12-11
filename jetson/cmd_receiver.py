@@ -9,7 +9,7 @@ import time
 PORT = 5005
 FMT = '!Iff'
 WHEELBASE = 0.1474
-R_MIN = 0.45
+R_MIN = 0.32
 DELTA_MAX = math.atan(WHEELBASE / R_MIN)
 V_EPS = 0.02
 WATCHDOG_S = 0.3
@@ -17,10 +17,12 @@ WATCHDOG_S = 0.3
 STEERING_GAIN = -0.9
 STEERING_OFFSET = -0.06
 STEER_SIGN = 1.0
-THROTTLE_GAIN = 0.8
-K_V = 0.67
-THR_MIN = 0.0
-THR_MAX = 0.25
+THROTTLE_GAIN = 1.0
+THR_SIGN = -1.0
+K_V = 1.0
+THR_MIN = 0.28
+THR_MIN_TURN = 0.46
+THR_MAX = 0.50
 
 
 def clamp(x, lo, hi):
@@ -33,9 +35,8 @@ def convert(v, omega, k_v=K_V, thr_min=THR_MIN, thr_max=THR_MAX,
         return 0.0, 0.0
     delta = math.atan(WHEELBASE * omega / v)
     steering = clamp(steer_sign * delta / DELTA_MAX, -1.0, 1.0)
-    thr = k_v * v
-    if thr != 0.0:
-        thr = math.copysign(abs(thr) + thr_min, thr)
+    floor = thr_min + (THR_MIN_TURN - thr_min) * abs(steering)
+    thr = math.copysign(max(floor, k_v * abs(v)), v)
     return steering, clamp(thr, -thr_max, thr_max)
 
 
@@ -83,7 +84,7 @@ def main():
                 steering, throttle = convert(v, omega)
                 if car:
                     car.steering = steering
-                    car.throttle = throttle
+                    car.throttle = THR_SIGN * throttle
                 stopped = False
                 n += 1
                 if n % 20 == 0:
