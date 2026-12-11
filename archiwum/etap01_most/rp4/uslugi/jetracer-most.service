@@ -1,0 +1,13 @@
+[Unit]
+Description=JetRacer /cmd_vel -> UDP -> Jetson
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rb_jetracer
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash; exec python3 /home/rb_jetracer/cmd_vel_udp.py --ros-args -p host:=10.0.0.2'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

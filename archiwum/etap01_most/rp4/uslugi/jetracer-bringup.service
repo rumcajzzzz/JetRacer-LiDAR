@@ -1,0 +1,13 @@
+[Unit]
+Description=JetRacer bringup (T265, LiDAR, URDF)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rb_jetracer
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash; source /home/rb_jetracer/t265_ws/install/setup.bash; source /home/rb_jetracer/ros2_ws/install/setup.bash; exec ros2 launch jetracer_description jetracer_bringup.launch.py'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
