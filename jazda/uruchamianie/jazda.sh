@@ -1,10 +1,24 @@
 #!/bin/bash
 export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
 source /opt/ros/jazzy/setup.bash
-tmux kill-session -t loc 2>/dev/null
+for proba in 1 2 3; do
+  tmux kill-session -t loc 2>/dev/null
+  pkill -f "^/opt/ros/jazzy/lib/nav2_[a-z_]+/[a-z_]+ --ros-args.*amcl_owal.yaml" 2>/dev/null
+  rm -f /tmp/loc.log
+  sleep 2
+  tmux new-session -d -s loc "bash -c \"export FASTDDS_BUILTIN_TRANSPORTS=UDPv4; source /opt/ros/jazzy/setup.bash; (ros2 run nav2_map_server map_server --ros-args --params-file ~/amcl_owal.yaml &); (ros2 run nav2_amcl amcl --ros-args --params-file ~/amcl_owal.yaml &); ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_loc --params-file ~/amcl_owal.yaml 2>&1 | tee /tmp/loc.log\""
+  for i in $(seq 1 25); do
+    sleep 1
+    grep -q "Managed nodes are active" /tmp/loc.log 2>/dev/null && break
+  done
+  if grep -q "Managed nodes are active" /tmp/loc.log 2>/dev/null; then
+    break
+  fi
+  echo "AMCL nie wystartowal (proba $proba), ponawiam"
+done
 sleep 2
-tmux new-session -d -s loc "bash -c \"export FASTDDS_BUILTIN_TRANSPORTS=UDPv4; source /opt/ros/jazzy/setup.bash; (ros2 run nav2_map_server map_server --ros-args --params-file ~/amcl_owal.yaml &); (ros2 run nav2_amcl amcl --ros-args --params-file ~/amcl_owal.yaml &); ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_loc --params-file ~/amcl_owal.yaml 2>&1 | tee /tmp/loc.log\""
-sleep 18
+python3 ~/poza_startu.py
+sleep 3
 if [ "$1" = "sprawdz" ]; then
   timeout 20 python3 -c "
 import sys; sys.path.insert(0, '/home/rb_jetracer')
@@ -14,4 +28,4 @@ print('AMCL: x=%.3f y=%.3f yaw=%.1f rozrzut %.1f cm' % (r[0], r[1], r[2], r[3] *
 "
   exit 0
 fi
-timeout $((100 + ${1:-3} * 30)) python3 ~/owal_jazda.py --okrazenia "${1:-3}" 2>&1 | tee /tmp/jazda.out
+timeout $((100 + ${1:-3} * 30)) python3 ~/owal_jazda.py --okrazenia "${1:-3}" 2>&1 | tee /tmp/jazda.out ~/logi/konsola_$(date +%Y%m%d_%H%M%S).txt

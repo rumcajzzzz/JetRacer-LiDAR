@@ -40,6 +40,7 @@ button{margin-top:12px;padding:6px 10px;border:1px solid #ccc;background:#fff;bo
 <div class="leg"><svg class="sw"><line x1="0" y1="6" x2="26" y2="6" stroke="#257de0" stroke-width="3"/></svg>trasa planowana (z objazdem)</div>
 <div class="leg"><svg class="sw"><line x1="0" y1="6" x2="26" y2="6" stroke="#6a4ce2" stroke-width="2"/></svg>przejechany ślad</div>
 <div class="leg"><svg class="sw"><circle cx="13" cy="6" r="2" fill="#191919"/></svg>skan LiDAR</div>
+<div class="leg"><svg class="sw"><rect x="10" y="3" width="6" height="6" fill="#0a9396"/></svg>skan kamery (dysparycja)</div>
 <div class="leg"><svg class="sw"><circle cx="13" cy="6" r="5" fill="none" stroke="#191919" stroke-width="2"/></svg>przeszkoda wykryta na torze</div>
 <div class="leg"><svg class="sw"><rect x="3" y="1" width="20" height="10" fill="#008a17"/></svg>auto (obrys)</div>
 <button id="rst">Wyczyść ślad</button>
@@ -94,6 +95,7 @@ function draw(){
   if(!S)return;
   line(S.trail,'#6a4ce2',2);
   ctx.fillStyle='#191919';for(const[x,y]of S.scan){const[a,b]=W2C(x,y);ctx.fillRect(a-1.5,b-1.5,3,3);}
+  ctx.fillStyle='#0a9396';for(const[x,y]of(S.kscan||[])){const[a,b]=W2C(x,y);ctx.fillRect(a-2.5,b-2.5,5,5);}
   const L=S.live;
   if(L&&!L.stary){line(L.route,'#257de0',3.5);
     for(const[x,y]of(L.obs||[])){const[a,b]=W2C(x,y);ctx.beginPath();ctx.arc(a,b,6,0,7);ctx.strokeStyle='#ffffff';ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle='#191919';ctx.lineWidth=2;ctx.stroke();}}

@@ -18,7 +18,7 @@ LIVE = os.path.expanduser('~/logi/live.json')
 OWAL = os.path.expanduser('~/kalib/owal.json')
 HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'podglad.html')
 
-state = {'cm': None, 'cm_ver': 0, 'pose': None, 'scan': [], 'trail': []}
+state = {'cm': None, 'cm_ver': 0, 'pose': None, 'scan': [], 'kscan': [], 'trail': []}
 lock = threading.Lock()
 
 
@@ -32,6 +32,7 @@ def main():
     buf = Buffer()
     TransformListener(buf, node)
     last_scan = {'m': None}
+    last_k = {'m': None, 't': 0.0}
 
     def on_cm(m):
         data = bytes((v if v >= 0 else 255) for v in m.data)
@@ -46,28 +47,39 @@ def main():
                                         reliability=ReliabilityPolicy.RELIABLE))
     node.create_subscription(LaserScan, '/scan', lambda m: last_scan.__setitem__('m', m), qos_profile_sensor_data)
 
+    def on_k(m):
+        last_k['m'], last_k['t'] = m, time.monotonic()
+
+    node.create_subscription(LaserScan, '/camera_scan', on_k, qos_profile_sensor_data)
+
+    def points(m, frame, step, rmax):
+        out = []
+        try:
+            tl = buf.lookup_transform('map', frame, Time(), Duration(seconds=0.05))
+        except Exception:
+            return out
+        lx, ly, lyaw = tl.transform.translation.x, tl.transform.translation.y, yaw_of(tl.transform.rotation)
+        for k in range(0, len(m.ranges), step):
+            r = m.ranges[k]
+            if math.isfinite(r) and m.range_min < r < rmax:
+                a = lyaw + m.angle_min + k * m.angle_increment
+                out.append((round(lx + r * math.cos(a), 3), round(ly + r * math.sin(a), 3)))
+        return out
+
     def tick():
         try:
             t = buf.lookup_transform('map', 'base_link', Time(), Duration(seconds=0.05))
             pose = (t.transform.translation.x, t.transform.translation.y, yaw_of(t.transform.rotation))
         except Exception:
             pose = None
-        pts = []
         m = last_scan['m']
-        if m is not None:
-            try:
-                tl = buf.lookup_transform('map', 'laser', Time(), Duration(seconds=0.05))
-                lx, ly, lyaw = tl.transform.translation.x, tl.transform.translation.y, yaw_of(tl.transform.rotation)
-                for k in range(0, len(m.ranges), 2):
-                    r = m.ranges[k]
-                    if math.isfinite(r) and m.range_min < r < 4.0:
-                        a = lyaw + m.angle_min + k * m.angle_increment
-                        pts.append((round(lx + r * math.cos(a), 3), round(ly + r * math.sin(a), 3)))
-            except Exception:
-                pass
+        pts = points(m, 'laser', 2, 4.0) if m is not None else []
+        km = last_k['m']
+        kpts = points(km, km.header.frame_id, 1, km.range_max + 0.01) if km is not None and time.monotonic() - last_k['t'] < 1.0 else []
         with lock:
             state['pose'] = pose
             state['scan'] = pts
+            state['kscan'] = kpts
             if pose is not None:
                 tr = state['trail']
                 if not tr or math.hypot(tr[-1][0] - pose[0], tr[-1][1] - pose[1]) > 0.02:
@@ -106,7 +118,7 @@ def main():
                 except Exception:
                     pass
                 with lock:
-                    self.send(json.dumps({'pose': state['pose'], 'scan': state['scan'], 'trail': state['trail'],
+                    self.send(json.dumps({'pose': state['pose'], 'scan': state['scan'], 'kscan': state['kscan'], 'trail': state['trail'],
                                           'cm_ver': state['cm_ver'], 'live': live}))
             elif self.path == '/reset':
                 with lock:

@@ -40,6 +40,7 @@ def parse_args():
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--hz", type=float, default=10.0)
     p.add_argument("--skala-glebi", type=float, default=1.17)
+    p.add_argument("--skoki", type=int, default=0)
     p.add_argument("--raport", type=float, default=5.0)
     return p.parse_args()
 
@@ -132,10 +133,18 @@ class Kamera(object):
         if self.args.skan or self.args.kalibruj:
             cfg.enable_stream(rs.stream.fisheye, 1)
             cfg.enable_stream(rs.stream.fisheye, 2)
+        ps = cfg.resolve(self.pipe).get_device().first_pose_sensor()
+        opcje = []
+        for nazwa, wartosc in (("enable_pose_jumping", self.args.skoki), ("enable_relocalization", self.args.skoki),
+                               ("enable_mapping", 1)):
+            opt = getattr(rs.option, nazwa, None)
+            if opt is not None and ps.supports(opt):
+                ps.set_option(opt, wartosc)
+                opcje.append("%s=%d" % (nazwa, ps.get_option(opt)))
         profile = self.pipe.start(cfg, self.handle)
         dev = profile.get_device()
-        print("T265 %s fw %s" % (dev.get_info(rs.camera_info.serial_number),
-                                 dev.get_info(rs.camera_info.firmware_version)), flush=True)
+        print("T265 %s fw %s, %s" % (dev.get_info(rs.camera_info.serial_number),
+                                     dev.get_info(rs.camera_info.firmware_version), " ".join(opcje)), flush=True)
         if self.args.skan or self.args.kalibruj:
             self.setup_stereo(profile)
 

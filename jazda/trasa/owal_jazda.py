@@ -97,6 +97,7 @@ def main():
     ap.add_argument('--pas', type=float, default=0.25)
     ap.add_argument('--mapa', default=os.path.expanduser('~/mapy/pokoj_2026-12-11.yaml'))
     ap.add_argument('--brama', type=int, default=1)
+    ap.add_argument('--kamera', type=int, default=1)
     args = ap.parse_args()
     o = json.load(open(args.owal))
     pts = stadium(o['CX'], o['CY'], math.radians(o['ANGLE_DEG']), o['R'], o['L'])
@@ -113,6 +114,11 @@ def main():
     skan = {'msg': None}
     if args.przeszkody:
         node.create_subscription(LaserScan, '/scan', lambda m: skan.__setitem__('msg', m), qos_profile_sensor_data)
+    kam = {'msg': None, 't': 0.0}
+    if args.przeszkody and args.kamera:
+        def on_kam(m):
+            kam['msg'], kam['t'] = m, time.monotonic()
+        node.create_subscription(LaserScan, '/camera_scan', on_kam, qos_profile_sensor_data)
 
     def lookup(target, source):
         try:
@@ -205,10 +211,25 @@ def main():
     logf = open(os.path.expanduser('~/logi/okrazenia_%s.csv' % time.strftime('%Y%m%d_%H%M%S')), 'w')
     logf.write('t,x,y,yaw,cte,okrazenie,skok\n')
 
-    lz = lookup('base_link', 'laser') if args.przeszkody else None
+    lz = None
+    if args.przeszkody:
+        t1 = time.monotonic()
+        while lz is None and time.monotonic() - t1 < 5:
+            rclpy.spin_once(node, timeout_sec=0.1)
+            lz = lookup('base_link', 'laser')
     if args.przeszkody and lz is None:
         print('brak TF base_link -> laser')
         return
+    lk = None
+    if args.przeszkody and args.kamera:
+        t1 = time.monotonic()
+        while lk is None and time.monotonic() - t1 < 3:
+            rclpy.spin_once(node, timeout_sec=0.1)
+            lk = lookup('base_link', 't265_skan')
+        kf = kam['msg'] is not None and time.monotonic() - kam['t'] < 1.0
+        print('kamera: %s' % ('skan %s' % ('OK' if kf else 'BRAK DANYCH') if lk else 'brak TF t265_skan, tylko LiDAR'), flush=True)
+    n_kam = 0
+    k_prev = None
     obstacles = []
     ob_log = []
     live_path = os.path.expanduser('~/logi/live.json')
@@ -270,16 +291,34 @@ def main():
                 pl = P.scan_points(sm.ranges, sm.angle_min, sm.angle_increment, sm.range_min,
                                    p[0] + c2 * lz[0] - s2 * lz[1], p[1] + s2 * lz[0] + c2 * lz[1],
                                    p[2] + lz[2], 2.2)
-                det = P.detect(pl, pts, idx, direction, 100, args.pas - 0.05, mapa)
+                pc = []
+                km = kam['msg']
+                if lk is not None and km is not None and time.monotonic() - kam['t'] < 0.3:
+                    pc = P.scan_points(km.ranges, km.angle_min, km.angle_increment, km.range_min,
+                                       p[0] + c2 * lk[0] - s2 * lk[1], p[1] + s2 * lk[0] + c2 * lk[1],
+                                       p[2] + lk[2], km.range_max + 0.01)
+                    n_kam += 1
+                hl = P.hits_of(pl, pts, idx, direction, 100, args.pas - 0.05, mapa, 0)
+                hc = P.hits_of(pc, pts, idx, direction, 100, args.pas - 0.05, mapa, 1) if pc else []
+                det, tags = P.cluster(hl + hc)
+                src = 'lk' if tags == {0, 1} else ('k' if tags == {1} else 'l')
+                if det is not None and src == 'k':
+                    a0 = progress + det[0]
+                    if k_prev is None or abs(a0 - k_prev) > 6:
+                        det = P.cluster(hl)[0]
+                        src = 'l'
+                    k_prev = a0
+                else:
+                    k_prev = None
                 if det is not None:
                     jm = (idx + direction * (det[0] + det[1]) // 2) % n
                     dm = (det[2] + det[3]) / 2
                     ob_log.append((round(pts[jm][0] + dm * math.sin(pts[jm][2]), 3),
-                                   round(pts[jm][1] - dm * math.cos(pts[jm][2]), 3), round(lap, 3)))
+                                   round(pts[jm][1] - dm * math.cos(pts[jm][2]), 3), round(lap, 3), src))
                 if det is not None and P.update(obstacles, det, progress, args.pas):
                     ob = obstacles[-1]
-                    print('PRZESZKODA %.2f m przed autem, bok %+.2f..%+.2f m -> wstepnie %s'
-                          % (det[0] * STEP, det[2], det[3],
+                    print('PRZESZKODA %.2f m przed autem, bok %+.2f..%+.2f m [%s] -> wstepnie %s'
+                          % (det[0] * STEP, det[2], det[3], {'l': 'lidar', 'k': 'kamera', 'lk': 'lidar+kamera'}[src],
                              'STOP (na trajektorii)' if ob[5] else 'objazd %+.2f m' % P.plan_offset(ob)), flush=True)
                 if (stopped and det is not None and abs(progress + det[0] - stop_ob[0]) < 15
                         and abs(det[2] + det[3]) / 2 <= P.STOP_D + 0.02):
@@ -381,6 +420,12 @@ def main():
             stop_pub.publish(z)
             rclpy.spin_once(node, timeout_sec=0.03)
         logf.close()
+        if args.przeszkody and args.kamera:
+            ns = {}
+            for d in ob_log:
+                ns[d[3]] = ns.get(d[3], 0) + 1
+            print('kamera uzyta w %d cyklach; wykrycia: lidar %d, kamera %d, oba %d'
+                  % (n_kam, ns.get('l', 0), ns.get('k', 0), ns.get('lk', 0)))
         json.dump(ob_log, open(logf.name.replace('okrazenia_', 'przeszkody_').replace('.csv', '.json'), 'w'))
         node.destroy_node()
         rclpy.try_shutdown()
