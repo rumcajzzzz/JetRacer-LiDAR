@@ -2,18 +2,21 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
 
-def include_launch(package, filename, arguments=None):
+def include_launch(package, filename, arguments=None, condition=None):
     """Uruchamia istniejący plik launch z wybranego pakietu."""
     path = Path(get_package_share_directory(package)) / "launch" / filename
 
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(path)),
         launch_arguments=(arguments or {}).items(),
+        condition=condition,
     )
 
 
@@ -27,7 +30,9 @@ def generate_launch_description():
             "enable_pose": "true",
             "enable_fisheye1": "false",
             "enable_fisheye2": "false",
+            "config_file": "'/home/rb_jetracer/kalib/t265.yaml'",
         },
+        condition=IfCondition(LaunchConfiguration("t265")),
     )
 
     # 2. RPLIDAR A1M8-R5 - skanowanie laserowe
@@ -62,6 +67,7 @@ def generate_launch_description():
 
     # Uruchomienie wszystkich elementów
     return LaunchDescription([
+        DeclareLaunchArgument("t265", default_value="true"),
         t265,
         lidar,
         robot_model,
