@@ -117,12 +117,11 @@ def main():
     TransformListener(buf, node)
     client = ActionClient(node, FollowPath, 'follow_path')
     stop_pub = node.create_publisher(Twist, '/cmd_vel', 10)
-    mapa = P.read_map(args.mapa) if args.przeszkody else None
+    mapa = P.read_map(args.mapa)
     profil = P.room_profile(mapa, pts) if args.przeszkody else None
     pole = P.wall_field(mapa) if args.przeszkody else None
-    skan = {'msg': None}
-    if args.przeszkody:
-        node.create_subscription(LaserScan, '/scan', lambda m: skan.__setitem__('msg', m), qos_profile_sensor_data)
+    skan = {'msg': None, 'poz': None}
+    node.create_subscription(LaserScan, '/scan', lambda m: skan.update(msg=m, poz=m), qos_profile_sensor_data)
     kam = {'msg': None, 't': 0.0}
     if args.przeszkody and args.kamera:
         def on_kam(m):
@@ -225,12 +224,11 @@ def main():
     logf.write('t,x,y,yaw,cte,okrazenie,skok\n')
 
     lz = None
-    if args.przeszkody:
-        t1 = time.monotonic()
-        while lz is None and time.monotonic() - t1 < 5:
-            rclpy.spin_once(node, timeout_sec=0.1)
-            lz = lookup('base_link', 'laser')
-    if args.przeszkody and lz is None:
+    t1 = time.monotonic()
+    while lz is None and time.monotonic() - t1 < 5:
+        rclpy.spin_once(node, timeout_sec=0.1)
+        lz = lookup('base_link', 'laser')
+    if lz is None:
         print('brak TF base_link -> laser')
         return
     lk = None
@@ -244,6 +242,7 @@ def main():
     n_kam = 0
     surowe = []
     k_prev = []
+    widziane = {}
     obstacles = []
     ob_log = []
     live_path = os.path.expanduser('~/logi/live.json')
@@ -257,6 +256,8 @@ def main():
     last_print = 0.0
     gh_future = None
     cte_lap = []
+    zle = []
+    zgoda = []
     postoj = None
     t_lap = time.monotonic()
     try:
@@ -298,6 +299,21 @@ def main():
             if cte > 0.30 + (abs(P.offset_at(progress, avoid)) if avoid else 0.0):
                 print('STOP: odchylka %.0f cm > 30 cm (skok lokalizacji?)' % (cte * 100), flush=True)
                 break
+            sm = skan['poz']
+            if sm is not None:
+                skan['poz'] = None
+                ps = pose_at(sm.header.stamp, sm.scan_time / 2) or p
+                c2, s2 = math.cos(ps[2]), math.sin(ps[2])
+                zg = P.agreement(P.scan_points(sm.ranges, sm.angle_min, sm.angle_increment, 0.6,
+                                               ps[0] + c2 * lz[0] - s2 * lz[1], ps[1] + s2 * lz[0] + c2 * lz[1],
+                                               ps[2] + lz[2], 4.0), mapa)
+                if zg is not None:
+                    zgoda.append(zg)
+                    zle = zle + [zg] if zg < P.AGREE_MIN and not stopped else []
+                if len(zle) >= P.AGREE_SCANS:
+                    print('STOP: pozycja nie zgadza sie z LiDAR-em (zgodnosc z mapa %.0f%%), ustaw auto u Olka'
+                          % (100 * zle[-1]), flush=True)
+                    break
             lap = max(0.0, progress - extra) / n
             if args.przeszkody and not approach and skan['msg'] is not None:
                 sm = skan['msg']
@@ -324,6 +340,8 @@ def main():
                     hl = P.hits_of(pl, pts, idx, direction, 100, args.pas - 0.05, mapa, 0, wl)
                     hc = P.hits_of(pc, pts, idx, direction, 100, args.pas - 0.05, mapa, 1,
                                    P.move(pc, (ps[0], ps[1]), kor)) if pc else []
+                if stopped and P.blocked(pl, ps, direction):
+                    t_seen = time.monotonic()
                 k_now = []
                 for det, tags in P.merge_all(hl, hc):
                     src = 'lk' if tags == {0, 1} else ('k' if tags == {1} else 'l')
@@ -337,7 +355,7 @@ def main():
                     ob_log.append((round(pts[jm][0] + dm * math.sin(pts[jm][2]), 3),
                                    round(pts[jm][1] - dm * math.cos(pts[jm][2]), 3), round(lap, 3), src))
                     if P.update(obstacles, det, progress, args.pas,
-                                lambda off, a, b: P.fits(profil, idx, direction, off, a, b)):
+                                lambda off, a, b, g=P.WALL_GAP: P.fits(profil, idx, direction, off, a, b, g)):
                         ob = obstacles[-1]
                         print('PRZESZKODA %.2f m przed autem, bok %+.2f..%+.2f m [%s] -> wstepnie %s'
                               % (det[0] * STEP, det[2], det[3],
@@ -347,6 +365,7 @@ def main():
                             and abs(det[2] + det[3]) / 2 <= P.STOP_D + 0.02):
                         t_seen = time.monotonic()
                 k_prev = k_now
+                obstacles = P.forget(obstacles, widziane)
                 obstacles = P.prune(obstacles, progress)
                 nb = P.finish(obstacles, target)
                 if nb[1] is not None and block is None:
@@ -450,6 +469,8 @@ def main():
             stop_pub.publish(z)
             rclpy.spin_once(node, timeout_sec=0.03)
         logf.close()
+        if zgoda:
+            print('zgodnosc LiDAR-u z mapa: srednio %.0f%%, najmniej %.0f%%' % (100 * sum(zgoda) / len(zgoda), 100 * min(zgoda)))
         if args.przeszkody and args.kamera:
             ns = {}
             for d in ob_log:

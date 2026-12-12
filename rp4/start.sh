@@ -23,7 +23,35 @@ wynik() {
   if [ "$1" = 0 ]; then echo "  OK    $2"; else echo "  BLAD  $2"; fi
 }
 
+wybrany() {
+  if [ "$(cat ~/kontroler.txt 2>/dev/null)" = mppi ]; then echo mppi; else echo rpp; fi
+}
+
+kontroler() {
+  if [ "$(wybrany)" = mppi ]; then PLIK=nav2_mppi.yaml; else PLIK=nav2_owal.yaml; fi
+  for proba in 1 2 3; do
+    zamknij nav "${NAV2}nav2_(owal|mppi).yaml"
+    sesja nav "(ros2 run nav2_controller controller_server --ros-args --params-file ~/$PLIK &); ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_nav --params-file ~/$PLIK"
+    for i in $(seq 1 25); do
+      sleep 1
+      grep -q "Managed nodes are active" /tmp/nav.log 2>/dev/null && break 2
+    done
+    echo "kontroler nie wystartowal (proba $proba)"
+  done
+  grep -q "Managed nodes are active" /tmp/nav.log || return 1
+}
+
+zmien() {
+  if pgrep -f "python3 .*owal_jazda.py" > /dev/null; then
+    echo "trwa jazda, najpierw: ./jazda.sh stop"; exit 1
+  fi
+  echo "$1" > ~/kontroler.txt
+  kontroler || exit 1
+  echo "kontroler: $1"
+}
+
 stan() {
+  echo "  kontroler: $(wybrany)"
   for u in jetracer-bringup jetracer-odomtf jetracer-most; do
     systemctl is-active --quiet $u; wynik $? "usluga $u"
   done
@@ -40,7 +68,7 @@ stop() {
   pkill -INT -f "python3 .*owal_jazda.py" 2>/dev/null && sleep 3
   zamknij podglad
   zamknij cm "${NAV2}costmap_podglad.yaml"
-  zamknij nav "${NAV2}nav2_owal.yaml"
+  zamknij nav "${NAV2}nav2_(owal|mppi).yaml"
   zamknij loc "${NAV2}amcl_owal.yaml"
   zamknij most
   echo "zatrzymano; dzialaja tylko uslugi startujace z systemem"
@@ -58,16 +86,7 @@ start() {
     echo "brak pozycji z kamery; uruchom na Jetsonie ./t265_start.sh i powtorz"; exit 1
   fi
   echo "2/5 kontroler"
-  for proba in 1 2 3; do
-    zamknij nav "${NAV2}nav2_owal.yaml"
-    sesja nav "(ros2 run nav2_controller controller_server --ros-args --params-file ~/nav2_owal.yaml &); ros2 run nav2_lifecycle_manager lifecycle_manager --ros-args -r __node:=lifecycle_manager_nav --params-file ~/nav2_owal.yaml"
-    for i in $(seq 1 25); do
-      sleep 1
-      grep -q "Managed nodes are active" /tmp/nav.log 2>/dev/null && break 2
-    done
-    echo "kontroler nie wystartowal (proba $proba)"
-  done
-  grep -q "Managed nodes are active" /tmp/nav.log || exit 1
+  kontroler || exit 1
   echo "3/5 mapa i polozenie"
   ~/jazda.sh sprawdz
   echo "4/5 mapa kosztow do podgladu"
@@ -87,6 +106,7 @@ start() {
 case "$1" in
   stop) stop ;;
   stan) stan ;;
+  rpp|mppi) zmien "$1" ;;
   "") start ;;
-  *) echo "uzycie: ./start.sh [stan|stop]" ;;
+  *) echo "uzycie: ./start.sh [stan|stop|rpp|mppi]" ;;
 esac

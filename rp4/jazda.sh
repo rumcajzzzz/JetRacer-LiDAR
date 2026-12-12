@@ -32,4 +32,7 @@ print('AMCL: x=%.3f y=%.3f yaw=%.1f rozrzut %.1f cm' % (r[0], r[1], r[2], r[3] *
 "
   exit 0
 fi
-timeout --foreground $((100 + ${1:-3} * 30)) python3 ~/owal_jazda.py --okrazenia "${1:-3}" "${@:2}" 2>&1 | (trap "" INT HUP; exec tee /tmp/jazda.out ~/logi/konsola_$(date +%Y%m%d_%H%M%S).txt)
+K=~/logi/konsola_$(date +%Y%m%d_%H%M%S).txt
+pgrep -f "controller_server .*nav2_mppi.yaml" > /dev/null && N=mppi || N=rpp
+echo "kontroler: $N" | tee /tmp/jazda.out "$K"
+timeout --foreground $((100 + ${1:-3} * 30)) python3 ~/owal_jazda.py --okrazenia "${1:-3}" "${@:2}" 2>&1 | (trap "" INT HUP; exec tee -a /tmp/jazda.out "$K")
