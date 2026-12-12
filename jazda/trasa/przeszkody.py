@@ -14,7 +14,18 @@ RAMP_MIN = 20
 K_MAX = 1 / 0.40
 BIAS_IN = 0.02
 WALL_GAP = 0.08
+KEEP_GAP = 0.05
 EARLY = 5
+CONFIRM = 3
+RECENT = 8
+CAM_WIDEN = 50
+STOP_CLEAR = 0.06
+CLEAR_GAP = 25
+CLEAR_SCANS = 3
+FRONT = (0.20, 0.50, 0.12, 0.22)
+AGREE_MIN = 0.55
+AGREE_SCANS = 3
+MISSES = 5
 ROOM_MAX = 1.0
 
 
@@ -67,6 +78,13 @@ def scan_points(ranges, angle_min, angle_inc, range_min, lx, ly, lyaw, max_r):
             a = lyaw + angle_min + k * angle_inc
             out.append((lx + r * math.cos(a), ly + r * math.sin(a)))
     return out
+
+
+def agreement(points, m):
+    pts = points[::4]
+    if len(pts) < 20:
+        return None
+    return sum(occupied(m, x, y, 2) for x, y in pts) / len(pts)
 
 
 def wall_field(m, reach=0.15):
@@ -179,6 +197,8 @@ def merge_all(hl, hc):
         else:
             own.append((k, d, t))
     out = []
+    lidar = clusters(hl)
+    own = [h for h in own if h[0] <= CAM_WIDEN or not any(d[0] - 15 <= h[0] <= d[1] + 15 for d, _ in lidar)]
     for det, tags in clusters(hl + own):
         if tags == {0} and any(det[0] - 6 <= k <= det[1] + 15 for k in seen):
             tags = {0, 1}
@@ -218,12 +238,12 @@ def room_profile(m, oval):
     return out
 
 
-def fits(profile, idx, direction, off, k0, k1):
+def fits(profile, idx, direction, off, k0, k1, gap=WALL_GAP):
     n = len(profile)
     r = ramp_len(off)
     for k in range(int(k0) - LEAD - r, int(k1) + TAIL + r + 1):
         v = off * weight(k, k0, k1, r)
-        if v > 0.01 and v + HALF + WALL_GAP > profile[(idx + direction * k) % n]:
+        if v > 0.01 and v + HALF + gap > profile[(idx + direction * k) % n]:
             return False
     return True
 
@@ -289,17 +309,35 @@ def update(obstacles, det, progress, lane, room=None):
         if p0 <= q1 + 10 and p1 >= q0 - 10:
             m0 = min(p0, q0)
             cs.append((c, dmin, dmax))
+            if progress < m0 - LEAD - RAMP:
+                del cs[:-RECENT]
             e0, e1 = extent(cs)
             if (sd > 0 and progress >= m0 - LEAD - RAMP and room is not None
-                    and not room(e1 + HALF + MARGIN, m0 - progress, max(p1, q1) - progress)):
+                    and not room(e1 + HALF + MARGIN, m0 - progress, max(p1, q1) - progress, KEEP_GAP)):
                 m0, p1, q1, e1 = q0, q1, q1, ob[3]
             nob = (m0, max(p1, q1), e0, e1, sd, st, cs)
             if progress < m0 - LEAD - RAMP or (len(cs) <= EARLY and progress < m0 - STOP_GAP):
-                nob = nob[:4] + (side_of(nob[2], nob[3], room and (lambda off: room(off, nob[0] - progress, nob[1] - progress))), abs(center(nob)) <= STOP_D, cs)
+                gap = KEEP_GAP if sd > 0 else WALL_GAP
+                side = side_of(nob[2], nob[3], room and (lambda off: room(off, nob[0] - progress, nob[1] - progress, gap)))
+                nob = nob[:4] + (side, abs(center(nob)) <= STOP_D, cs)
+            elif st and progress < m0 - CLEAR_GAP and abs(center(nob[:6] + (cs[-CLEAR_SCANS:],))) > STOP_CLEAR:
+                del cs[:-CLEAR_SCANS]
+                e0, e1 = extent(cs)
+                nob = (m0, nob[1], e0, e1, side_of(e0, e1, room and (lambda off: room(off, m0 - progress, nob[1] - progress))), False, cs)
             obstacles[i] = nob
             return False
     obstacles.append((p0, p1, dmin, dmax, side_of(dmin, dmax, room and (lambda off: room(off, k0, k1))), abs(c) <= STOP_D, [(c, dmin, dmax)]))
     return True
+
+
+def blocked(points, pose, direction=1):
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    k = 0
+    for x, y in points:
+        dx, dy = x - pose[0], y - pose[1]
+        if FRONT[0] < c * dx + s * dy < FRONT[1] and -FRONT[2] < direction * (c * dy - s * dx) < FRONT[3]:
+            k += 1
+    return k >= 3
 
 
 def next_stop(obstacles, progress):
@@ -308,6 +346,21 @@ def next_stop(obstacles, progress):
         if ob[5] and ob[0] - STOP_GAP > progress - 15 and (best is None or ob[0] < best[0]):
             best = ob
     return best
+
+
+def forget(obstacles, seen):
+    out, now = [], {}
+    for ob in obstacles:
+        m = len(ob[6])
+        last, miss = seen.get(id(ob[6]), (0, 0))
+        miss = 0 if m > last else miss + 1
+        if m < CONFIRM and miss >= MISSES:
+            continue
+        now[id(ob[6])] = (m, miss)
+        out.append(ob)
+    seen.clear()
+    seen.update(now)
+    return out
 
 
 def prune(obstacles, progress):
