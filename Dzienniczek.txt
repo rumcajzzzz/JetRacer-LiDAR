@@ -1,0 +1,149 @@
+16.10.2026 (2h)
+
+Zainstalowanie systemu operacyjnego ubuntu 24.04 na RP4. Oraz uruchomienie lidara A1M8 na PC z systemem windows 11 za pomocą oprogramownia RoboStudio.
+
+20-25.10.2026 (15h)
+
+Modelowanie w Inventorze JetRacera oraz customowych mocowań lidara oraz Raspberry4 
+
+27.10.2026 (3h)
+
+Diagnoza nie działającej kamery CSI IMX219 z platformy JetRacer, na 99% problemem taśma CSI, którą należy wymienić.
+Pierwsze uruchomienie Lidara na RP4 za pomocą repoytorium SDK dostarczonego od producenta https://github.com/Slamtec/rplidar_sdk
+Istalacja ROS2-Jazzy base na RP4. Oraz uruchomienie lidara jako node w ROS2 (https://github.com/Slamtec/sllidar_ros2.git). Pomiary publikowane przez lidar w ros2 topic.
+Instalacja ROS2-Jazzy desktop na Laptopie. Gdy nie widać na Lapku /scan użyłem ros2 deamon stop. 
+Konfiguracja komunikacji ROS2 przez Wi-Fi,
+Połączenie RP4 z Lidarem oraz wizualizacja skanów w RViz2. 
+Utworzone repozytorium: https://github.com/Aleksander-Machowiak/jetracer-rpi
+
+28.10.2026 (4h)
+
+Wystąpiły problemy z komunikacją SSH i utratą pakietów między laptopem a Raspberry Pi, które rozwiązane, przełączając laptop z sieci Wi-Fi 5 GHz na 2,4 GHz.Udało się uruchomić kamerę Intel RealSense T265 na Raspberry Pi 4 z systemem Ubuntu 24.04 Server. W tym celu pobrano, skompilowano i zainstalowano bibliotekę librealsense 2.51.1, dostosowując konfigurację kompilacji do środowiska Raspberry Pi. Podczas instalacji rozwiązano problemy związane z kompatybilnością kodu źródłowego oraz bibliotekami systemowymi. Następnie potwierdzono prawidłowe wykrywanie kamery przez USB 3.x i dostępność strumieni z kamer fisheye, żyroskopu, akcelerometru oraz danych pozycji 6DOF. Ostatecznie uruchomiono program rs-pose i zweryfikowano poprawne działanie odometrii wizualno-inercyjnej poprzez obserwację zmieniających się współrzędnych podczas przemieszczania kamery.
+
+29.10.2026 (5h)
+
+https://github.com/realsenseai/realsense-ros
+Udało się zintegrować kamerę Intel RealSense T265 ze środowiskiem ROS 2 Jazzy na Raspberry Pi 4 z Ubuntu 24.04 Server. W tym celu pobrano i skompilowano pakiet realsense-ros 4.51.1, wprowadzając poprawki zapewniające kompatybilność ze starszym sterownikiem i nowszą wersją ROS 2. Następnie uruchomiono kamerę i potwierdzono prawidłowe publikowanie danych odometrii wizualno-inercyjnej, w tym pozycji, orientacji oraz prędkości.
+Skonfigurowano również komunikację między Raspberry Pi a laptopem, umożliwiając odbieranie danych z RealSense T265 oraz RPLIDAR A1M8 w ROS 2. Uruchomiono wizualizację odometrii T265 w RViz2, rozwiązując problem z ustawieniami QoS (Reliabilty Policy: Best Effort). Następnie uruchomiono oba czujniki jednocześnie i zidentyfikowano ich układy współrzędnych: odom_frame, camera_pose_frame oraz laser. Przygotowano także tymczasową statyczną transformację TF między kamerą a LiDAR, umożliwiającą wspólną wizualizację pomiarów w RViz2.
+Utworzony został punkt base_link w Invetorze, który jest na środku osi tylnych kół JestRacera oraz punkt laser który jest układem współrzędnych lidara. Po pomiarze otrzymałem TF base_link na laser
+base_link -> laser
+X +0,170 m Y −0,006 m Z +0,0736 m, Roll 0° Pitch 0° Yaw +90° (π/2 rad)
+Analogicznie dla Intela T265, korzystając z datasheeta od producenta: Intel® RealSenseTM Tracking Module 2 (TM2) Datasheet sekcje 4.2 oraz 4.3.
+X +0,21595 m Y +0,00910 m Z +0,02225 m, Roll +90° Pitch 0° Yaw −90°
+Utworzenie 5 plików STL ( chassis i 4 koła ). 
+Położenie początku układu Inventora względem base_link w ROS 2:
+X +0,084440 m Y +0,044779 m Z −0,041111 m, Roll +90° Pitch 0° Yaw 180°
+Przygotowanie modelu .urdf RobotModel w ROS2 przez .xacro
+Utworzenie pliku jetracer.launch.py który uruchamia model .xacro. i przesłanie oraz uruchomienie go na RP4. Udane uruchmienie lidara oraz T265 w RViz2 wraz z modelem
+
+04.11.2026 (4h)
+
+Na przyszłość:
+Odometria T265: Kamera podłączona do Jetsona Nano, który odczytuje odometrię przez librealsense i przesyła ją przez Ethernet (UDP) do Raspberry Pi 4. Własny węzeł ROS 2 na RP4 odbiera dane i publikuje je jako nav_msgs/Odometry.
+Synchronizacja czasu: Chrony (NTP) synchronizuje zegary obu urządzeń przez Ethernet. RP4 pełni funkcję serwera czasu, a Jetson klienta. Synchronizacja działa automatycznie, bez konieczności dostępu do Internetu.
+Między RP4 a jetsonem sieć eth0, z statycznymi ip, bez bramy domyślnej
+Działa uruchamianie 4 rzeczy na raz w ROS2 za pomocą pliku launch (lidar, t265, model, TF)ros2 launch jetracer_description jetracer_bringup.launch.pyZaktualizowany git wraz z nowym README.mdInstalacja sudo apt install ros-jazzy-slam-toolbox, na malince.
+Skopiowane domyślne ustawienia: cp /opt/ros/jazzy/share/slam_toolbox/config/mapper_params_online_async.yaml ~/ros2_ws/src/jetracer_description/config/slam_toolbox.yaml
+Zmienione parametry SLAM Toolbox:
+odom_frame: odom_frame – układ odometrii T265.
+map_frame: map – globalny układ mapy.
+base_frame: base_link – układ pojazdu.
+scan_topic: /scan – temat skanów LiDAR-u.
+mode: mapping – tryb tworzenia mapy.
+map_update_interval: 0.5– aktualizacja mapy co 0.5 s.
+resolution: 0.01 – rozdzielczość mapy 1 cm.
+minimum_travel_distance: 0.05 – minimalne przemieszczenie 5 cm.
+minimum_travel_heading: 0.1 – minimalny obrót 5,7°.
+max_laser_range: 3 - teoretycznie lidara ma zasieg na 12 ale pomiary powyżej 3 są zbędne, można zwiększyć do 4
+min_laser_range: 0.15 - tak z dokumentacji
+minimum_time_interval: 0.2 
+slam_params_file:=$HOME/ros2_ws/src/jetracer_description/config/slam_toolbox.yaml \ use_sim_time:=false
+Pozostałe parametry pozostawione domyślne:Otrzymana mapa, po bardzo minimalnym przemieszczaniu, (lidar luźno stoi na konstrukcji więc jak nim bardziej ruszam to spada XD)
+Średnie użycie rdzeni CPU 30% -40% przy przemieszczaniu i mapowaniu, maks 45% na 1 rdzeniu, przy staniu w miejscu ok. 20%.
+Wgrane na gita 
+
+06.11.2026 (6h)
+
+(Marcel i Norbert zrobili z mapy dysparycji chmurę punktów, oraz odometrie na Jetsonie potem przesyłanie obu tych rzeczy na maline, (UDP) i dwa skrypty które zamieniają te dane na węzeł ROS2 (Już na RP4)
+Odebranie druku od Kacpra i modyfikacje mechaniczne, i złożenie konstrukcji, (za 1 razem ;)
+Pierwsze sensowne testy SLAMa, Bardzo duże zużycie procesora w peaku nawet 70-80% Trzeba mapować bardzo powoli. Przy szybkiej jeździe JetRacer czasem traci na chwilę swoje położenie, po czym mapa się rozjeżdża. 
+Rosbag:zapisany do: test_01_0 parametry takie jak ostatnio. Czas trawania około 3min, Zużycie procesora 60-70 % test_02_0: zmienione resolution = 0.03, Zużycie procesora ok. 30%
+
+9.11.2026 (3h)
+Utworzenie i wysałnie pliku z konfiguracją ubuntu i ros2 na lapka
+- Usunięcie tła ze zdjęć do inżynierki i dodanie ich na overleafa
+
+10.11.2026 (4h)
+
+Prawy silnik JetRacera jest silniejszy od lewego. JetRacera ściąga w lewo. Prawe koło trze o piankowy zderzak.Promień skrętu w prawo: ok. 60cmPromień skrętu w lewo: ok. 40cm ciężko zmierzyć bo strasznie trze.Rozebranie układu sterowania JetRacera
+Spiłowanie pianki tak aby nie koło o nią nie tarło 
+Bardzo dokładne złożenie układu Acermana, oraz kalibracja steering_offsetucar.steering_offset = -0.06
+Promień skrętu w prawo: ok. 43 cmPromień skrętu w lewo: ok. 40 cmJeździ jak marzenie, trzyma prostą, o nic nie trze, w skrócie pełen sukces.
+
+11.10.2026 (4,5h)
+
+test_03_0: resolution = 0.03,  map_update_interval = 0.125, Czas trawania około 3min. Zużycie procesora: 35-50 %
+Podczas mapowania z wykorzystaniem SLAM Toolbox, po około 2 minutach pracy, nastąpił nagły przeskok pozycji JetRacera w RViz2 o około 4 m, do początku układu odom_frame. Spowodowało to zniekształcenie tworzonej mapy i problemy z dalszym mapowaniem. Podejrzewane przyczyny to utrata ciągłości odometrii T265 lub błędna korekcja położenia przez mechanizm Loop Closure. 
+Zapisany Ros Bag z testu_03, został uruchomiony jeszcze raz tym razem z wyłączonym Loop Closure, tym razem problem nie nastąpił.
+Wyklejenie pozycji startowej JetRacera na planszy oraz zwymiarowanie planszyWykonanie RosBag test03_1, czyli parametry SLAM z test03 i próba zmapowania plaszy z paroma przeszkodami ( puszki, pudełka). 
+Zapis mapy w ~/ros2_ws/src/jetracer_description/maps/map_03_1do plików PGM i YAML
+Na razie zwymiarowane jako tako, może kiedyś będzie mi się chciało dokładniej.
+Zainstalowanie Nav2 na RP4
+Footprint JetRacera. Padding zmieniłem na 0.005m
+Mapa map_03_1 wczytana przez Map Server.
+Wygenerowanie pierwszej trajektorii dla Smac Hybrid-A* – globalne planowanie trajektorii z uwzględnieniem ograniczeń kinematycznych pojazdu (model Dubinsa). I promieniu skrętu 0,45m.
+
+12.11.2026 (3h)
+Zwymiarowana plansza od waveshare w Invetorze. Przygotowana najważniejsza trajektoria czyli owal po którym ma jeździć JetRacer. Oraz odległość tej trajektorii od base_linka JetRacera w pozycji “startowej”.Stworzenie skryptu ~/ros2_ws/src/jetracer_description/scripts/track_path.py który publikuje owal jako /track_path. Naniesienie go na map_03_1 i wyświetlenie w RViz.
+Jest jako tako, ale na teraz wystarczająco. Będzie trzeba specjalnie przygotować mapę z przeszkodami “kalibracyjnymi” tak aby mieć bardzo dokładną ścieżkę której jak najbliżej ma trzymać się JetRacer, ale to później jak będziemy już mieli sterowanie. 
+Przetestowano metodę planowania trajektorii wzdłuż owalu z wykorzystaniem punktów pośrednich (waypoints). Punkty rozmieszczono co około 50 cm na trajektorii referencyjnej, pomijając te, które kolidowały z przeszkodami. Następnie wykorzystano algorytm Smac Hybrid-A* oraz akcję ComputePathThroughPoses do wyznaczenia trasy przechodzącej przez pozostałe punkty.
+Metoda okazała się nieskuteczna, ponieważ wymuszała przejazd przez konkretne punkty z określoną orientacją. Przy ograniczonym promieniu skrętu JetRacera (0,45 m) planer nie był w stanie znaleźć poprawnej trajektorii.
+Były próby wykonania mapy kosztów która uwzględniałaby koszty związane z przeszkodami oraz “tunel” kosztów związany z owalem do śledzenia, ale nie udało się tego uruchomić, wydaje się że to podejście ma znacznie większy sens niż poprzednie.17.11.2026 (4h)Wykonanie 3 rysunków technicznych i jednego złożenia (rysunku). Umieszczenie ich na overleaf i pisanie pracy. 
+
+20-21.11.2026 (3h)
+Pisanie pracy rozdział dotyczący SLAM Toolbox i RViz2.
+
+23.11.2026 (6h)
+Uruchomienie tego co działało 12.11.2026 aby przypomnieć sobie Generowanie mapy kosztów przy pomocy skryptu generate_oval_costmap.py oraz uruchomienie go w ROS2 jako topic /oval_map i  wizualziacja RViz2.Ta mapa kosztów daje “kary” za oddalanie się od docelowej trajektorii ovala. 
+Mapa kosztów wygenerowana z połączenia tych dwóch map:
+cost_scaling_factor zmienieniony z  3.0 na 5.0
+I pierwsza próba planowania (nieudana), trzeba dodać ograniczenie że nie może oddalić się bardziej niż na 30 cm od owala.
+Dodanie tego ograniczenia do pliku generate_oval_costmap.py. Po ograniczeniu przestrzeni pojawiły się częste błędy:205 – START_OCCUPIED208 – NO_VALID_PATH
+Rviz: jetracer_Nav2_B2
+Udało się wyznaczyć jedynie krótki fragment poprawnej trajektorii, jednak planowanie dalszego przejazdu kończy się niepowodzeniem. Dodatkowym problemem jest sposób działania Smac Hybrid-A*, który planuje trasę pomiędzy określonymi punktami START i GOAL, a nie umożliwia bezpośrednio ciągłego pokonywania zamkniętej trasy. Konieczne jest więc rozważenie innego podejścia do planowania, które pozwoli na cykliczną jazdę po owalu i swobodne omijanie przeszkód bez narzucania sztywnych punktów pośrednich.Testy działania smoother server jako planera który wstępnie odbije nam od trajektorii owala. Czyli to co miał robić Smac Hybrid-A*Dość udane.
+Dodany skrypt: scripts/test_constrained_smoother.pyKonfiguracja smoothera w pliku: config/constrained_smoother.yaml
+Parametry:w_cost: 0.04w_smooth: 4000000.0w_curve: 30.0w_dist: 0.0
+max_iterations: 50
+Rviz: jetracer_Nav2_B3
+Parametry:w_cost: 0.18w_smooth: 4000000.0w_curve: 30.0w_dist: 0.0
+max_iterations: 150
+Zmiany wrzucone na githuba
+
+24.11.2026
+
+Porównanie kontrolerów Pure Pursuit (RPP) i MPPI: RPP prosty i lekki, MPPI lepiej omija przeszkody, ale dużo cięższy i trudniejszy w strojeniu.
+Na początek próby uruchomienia z RPP.
+
+10.12.2026r.
+Przygotowanie pliku z instrukcją dla Norberta i Marcela.
+TODO:
+- kontroler generujący sterowanie na podstawie trajektorii 
+- sprawdzić węzeł ROS z odom z Jetsona- sprawdzić chmurę punktów z mapy dysparycji (zrobioną przez Norberta) publikowaną przez Jetsona i uruchomić ją w rosie na malinie
+- odzielny plik lanuch do działania z Jetsonem (odometria przesyłana z JetSona, oraz mapa z kamery)
+Nie ja albo mało ważne
+- sieć po ethernet RP4 ⇔ Jetson
+- może uruchomienie Gazebo, ale raczej nie
+
+11.12.2026
+- Komenda z RP4 po kablu Ethernet (UDP) rusza kołami Jetsona, watchdog zatrzymuje po 0,3 s bez pakietów
+- Pomiary napędu: rusza od gazu 0,28 na wprost, przy pełnym skręcie dopiero ok. 0,45, promień skrętu ok. 0,31 m
+- Mapa pokoju (slam_no_loop.yaml, 3 cm) i jazda klawiszami
+- Owal wymierzony z 8 butelek: R 0,72 m, L 0,875 m (wcześniejsze L 0,981 było o 10 cm za długie)
+
+12.12.2026
+- Okrążenia na RPP ze SLAM Toolbox wyjeżdżały na łukach poza linię, zmiana lokalizacji na AMCL
+- 3 okrążenia z AMCL, średnia odchyłka 1,2-1,6 cm
+- Omijanie przeszkód z samego LiDAR-u, STOP gdy przeszkoda stoi na środku trasy
+- T265 przeniesiona na Jetsona, dysparycja liczona tam, fuzja skanu z kamery z LiDAR-em
+- Kontroler MPPI obok RPP, przełączany w start.sh
+- 10 okrążeń na MPPI z przestawianymi butelkami, 9 bez postoju po 14-17 s, jeden z długim postojem (tabele w pomiary/)

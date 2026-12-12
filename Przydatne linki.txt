@@ -1,0 +1,19 @@
+Repo z podejścia 1 (kamera CSI i sieci):
+https://github.com/rumcajzzzz/JetRacer
+
+Sterownik LiDAR-a w ROS 2:
+https://github.com/Slamtec/sllidar_ros2
+
+SDK RPLIDAR od producenta:
+https://github.com/Slamtec/rplidar_sdk
+
+RealSense w ROS 2:
+https://github.com/realsenseai/realsense-ros
+
+SLAM Toolbox:
+https://github.com/SteveMacenski/slam_toolbox
+
+Strona producenta JetRacera:
+https://www.waveshare.com/wiki/JetRacer_AI_Kit
+
+Gdy T265 nie publikuje w RViz2: ustaw QoS Reliability Policy na Best Effort

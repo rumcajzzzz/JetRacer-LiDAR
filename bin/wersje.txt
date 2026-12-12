@@ -1,0 +1,3 @@
+RP4: Ubuntu 24.04 Server, ROS 2 Jazzy, librealsense 2.51.1, realsense-ros 4.51.1
+Jetson Nano: JetPack 4.5, librealsense 2.50, pakiet jetracer
+Laptop: Ubuntu 24.04 + ROS 2 Jazzy desktop (tylko do RViz)
