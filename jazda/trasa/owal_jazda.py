@@ -16,10 +16,10 @@ from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener
 
 STEP = 0.02
-TAU_S = 0.5
-TURN_RATE = 0.25
-RATE_M = 0.04
-RATE_RAD = math.radians(1.0)
+TAU_S = 0.3
+TURN_RATE = 99.0
+RATE_M = 0.15
+RATE_RAD = math.radians(5.0)
 
 
 def stadium(cx, cy, th, r, l):
@@ -186,6 +186,7 @@ def main():
     logf.write('t,x,y,yaw,cte,okrazenie,skok\n')
 
     a_i = 0
+    extra = ((0 - idx) * direction) % n
     progress = 0
     laps_done = 0
     last_send = 0.0
@@ -194,7 +195,7 @@ def main():
     cte_lap = []
     t_lap = time.monotonic()
     try:
-        while progress < args.okrazenia * n:
+        while progress < args.okrazenia * n + extra:
             rclpy.spin_once(node, timeout_sec=0.02)
             p = pose()
             if p is None:
@@ -228,7 +229,7 @@ def main():
             if cte > 0.30:
                 print('STOP: odchylka %.0f cm > 30 cm (skok lokalizacji?)' % (cte * 100), flush=True)
                 break
-            lap = progress / n
+            lap = max(0.0, progress - extra) / n
             now = time.monotonic()
             cte_lap.append(cte)
             logf.write('%.3f,%.4f,%.4f,%.4f,%.4f,%.3f,%.4f\n' % (now - t0, p[0], p[1], p[2], cte, lap, flt['skok']))
