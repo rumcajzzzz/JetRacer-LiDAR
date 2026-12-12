@@ -13,7 +13,7 @@ from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformListener
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from owal_fit import L, R, fit  # noqa: E402
+from owal_fit import L, R, fit
 
 D = os.path.expanduser('~/kalib')
 BAZA = os.path.join(D, 'baza.json')
