@@ -61,7 +61,7 @@ def scan_points(ranges, angle_min, angle_inc, range_min, lx, ly, lyaw, max_r):
     return out
 
 
-def detect(points, oval, idx, direction, look, lane, m=None):
+def hits_of(points, oval, idx, direction, look, lane, m=None, tag=0):
     n = len(oval)
     hits = []
     for x, y in points:
@@ -79,10 +79,14 @@ def detect(points, oval, idx, direction, look, lane, m=None):
         yaw = oval[j][2]
         d = (x - oval[j][0]) * math.sin(yaw) - (y - oval[j][1]) * math.cos(yaw)
         if abs(d) <= lane:
-            hits.append((k, d))
+            hits.append((k, d, tag))
+    return hits
+
+
+def cluster(hits):
     if len(hits) < 3:
-        return None
-    hits.sort()
+        return None, set()
+    hits = sorted(hits)
     cl = [hits[0]]
     for hh in hits[1:]:
         if hh[0] - cl[-1][0] <= 10:
@@ -90,10 +94,14 @@ def detect(points, oval, idx, direction, look, lane, m=None):
         else:
             break
     if len(cl) < 3:
-        return None
+        return None, set()
     ks = [hh[0] for hh in cl]
     ds = [hh[1] for hh in cl]
-    return min(ks), max(ks), min(ds), max(ds)
+    return (min(ks), max(ks), min(ds), max(ds)), set(hh[2] for hh in cl)
+
+
+def detect(points, oval, idx, direction, look, lane, m=None):
+    return cluster(hits_of(points, oval, idx, direction, look, lane, m))[0]
 
 
 def side_of(dmin):
