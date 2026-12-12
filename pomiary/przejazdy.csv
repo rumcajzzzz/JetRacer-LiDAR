@@ -1,0 +1,44 @@
+﻿log;krok;wersja owal_jazda.py;owal;okrążenia;czas całości [s];średnia odchyłka [cm];największa odchyłka [cm];uwagi
+20261211_231203;5a;11_2256;butelki 0,72;0,52;18;1,7;4,2;"przerwany w połowie; stawał na łukach"
+20261211_231813;5a;11_2256;butelki 0,72;1,00;46;1,9;7,3;bardzo wolno (46 s), pętla prędkości w moście
+20261211_233522;5a;zmieniona 23:20;butelki 0,72;1,00;15;3,5;15,2;w 3. łuku wyjechał za pomarańczową linię
+20261211_234143;5a;zmieniona 23:20;butelki 0,72;3,00;48;3,4;14,1;3 okrążenia, ale poza linią na łukach
+20261212_001516;5a;zmieniona 23:20;auto na linii, 10 punktów;1,00;15;3,8;19,7;wjeżdżał do środka zamiast na zewnątrz
+20261212_002113;5a;zmieniona 00:16;auto na linii, 10 punktów;1,00;14;5,0;16,2;te same problemy
+20261212_002736;5a;zmieniona 00:16;auto na linii, 10 punktów;1,00;16;4,6;19,7;te same problemy
+20261212_003106;5a;12_0028;auto na linii, 10 punktów;1,00;16;2,8;7,9;w logu najlepszy, na torze najgorszy: cały 1. łuk za bardzo do środka
+20261212_010911;5a;12_0104;pchanie, 69 próbek;1,00;17;3,7;14,8;w 3. łuku mocno skręcił do środka
+20261212_011555;5a;12_0115;pchanie, 69 próbek;1,00;19;4,3;16,1;bez poprawy
+20261212_012412;5a;12_0122;pchanie, 69 próbek;1,00;39;6,9;28,0;nieważny: kabel na torze uznany za przeszkodę, auto przestawione ręką
+20261212_012727;5a;12_0122;pchanie, 69 próbek;1,00;19;2,9;12,0;bez wykrywania kolizji w kontrolerze
+20261212_013703;5a;12_0134;butelki 0,72;1,06;20;10,4;85,7;skok pozycji T265 o ok. 80 cm
+20261212_014101;5a;12_0139;pchanie, 69 próbek;1,00;19;1,6;7,9;w logu 1,6 cm, a na torze 2. łuk przy samej krawędzi
+20261212_020958;5b;12_0145;butelki 0,72;1,00;21;1,2;7,8;cały przejazd ok. 3 cm na zewnątrz
+20261212_021355;5b;12_0212;butelki 0,69;3,00;54;1,4;7,9;udany, zaakceptowany
+20261212_022715;6;12_0218;butelki 0,69;1,00;25;6,5;18,3;objazd od zewnątrz, przejechał przy ścianie
+20261212_023029;6;zmieniona 02:30;butelki 0,69;3,00;59;6,2;16,5;3 okrążenia z przeszkodami
+20261212_025032;6;12_0244;butelki 0,69;1,00;19;7,9;20,1;z podglądem na żywo
+20261212_025211;6;12_0244;butelki 0,69;3,00;51;7,7;24,1;3 okrążenia, 0 przerwań kontrolera
+20261212_030745;6;12_0305;butelki 0,69;2,90;93;4,7;31,7;STOP zbyt czuły: stał, choć mógł ominąć
+20261212_031610;6;12_0315;butelki 0,69;2,92;89;5,5;30,1;udany, STOP potwierdzony na torze
+20261212_040724;7;12_0315;butelki 0,69;1,00;23;2,5;8,0;udany, oceniony jako prawie idealny
+20261212_042615;8;12_0413;butelki 0,69;0,99;26;2,7;9,6;udany: przeszkoda 7 cm, LiDAR 0 wykryć, kamera 34
+20261212_043003;8;12_0413;butelki 0,69;0;0;;;nie ruszył: brak położenia LiDAR-u w TF
+20261212_043214;8;12_0430;butelki 0,69;0,76;87;13,1;64,0;skok orientacji T265 po STOP, zadziałało zabezpieczenie 30 cm
+20261212_044146;8;12_0430;butelki 0,69;0,55;38;9,4;28,4;zatrzymany ręcznie: słaba bateria, trzeba było popchnąć
+20261212_112256;9;12_1057;butelki 0,69;0,63;12;2,0;7,7;"przerwany ręcznie: fałszywa przeszkoda przy ścianie, objazd od zewnątrz wjechał w kabel; liczby do chwili zablokowania"
+20261212_113039;9;12_1126;butelki 0,69;0,97;16;6,7;27,6;"całe okrążenie w 14,2 s, ale zbędny objazd: fałszywa przeszkoda z opóźnionego skanu; stop 20 cm przed startem, bo coś stało na dolnej prostej"
+20261212_114054;9;12_1134;butelki 0,69;0,63;11;1,9;7,7;"LiDAR bez fałszywych wykryć; kamera oślepiona słońcem zgłosiła przeszkodę, auto czekało do limitu czasu"
+20261212_114626;9;12_1134;butelki 0,69;1,00;15;5,6;32,1;"pełne okrążenie 13,8 s bez zatrzymania, okno zasłonięte; objazd na 1. łuku, bo ktoś tam stanął"
+20261212_115417;9;12_1149;butelki 0,69;3,00;44;2,0;7,8;"czysty przejazd bez omijania: 3 okrążenia po 14,4 / 14,0 / 14,0 s"
+20261212_115739;9;12_1149;butelki 0,69;2,82;46;12,3;35,8;"udany: 6 przeszkód na torze, wszystkie ominięte, odstęp 2-6 cm; jeden zbędny postój ok. 2 s; koniec 110 cm przed startem"
+20261212_120624;9;12_1203;butelki 0,69;3,00;44;6,9;33,9;"udany: pełne 3 okrążenia (14,6 / 13,9 / 14,4 s), 6 przeszkód, 0 postojów; prawy łuk od zewnątrz; odstęp 0-7 cm"
+20261212_121151;9;12_1203;butelki 0,69;3,00;55;6,3;24,0;"pełne 3 okrążenia (16,4 / 22,4 / 14,6 s); potrącona butelka 4 na górnej prostej, potem słuszny STOP przed nią; butelka przestawiona ręcznie, 3. okrążenie czyste"
+20261212_121846;9;12_1214;butelki 0,69;3,00;46;5,8;24,8;"udany: 14,7 / 15,1 / 14,4 s, do 6 przeszkód, 0 postojów, bez potrącenia butelki 4; przeszkody zauważane z ok. 1,9 m"
+20261212_130626;10;12_1214;butelki 0,69;3,00;41;2,4;8,0;"MPPI, czysty przejazd bez omijania: 3 okrążenia po 13,7 / 12,9 / 12,8 s"
+20261212_131356;10;12_1214;butelki 0,69;3,00;48;9,1;37,5;"MPPI z butelkami: 3 okrążenia po 18,5 / 13,6 / 13,8 s, żadna butelka nie potrącona, odstęp 4-8 cm; 1 zbędny STOP (2 s) po pojedynczym odczycie LiDAR-u, poprawione"
+20261212_132742;10;12_1316;butelki 0,69;0,19;17;4,6;28,3;"MPPI z butelkami, NIEUDANY: słuszny STOP przed butelką nr 1 (3 cm od środka trasy), po jej zabraniu T265 zaniżyła prędkość ok. 4-5 razy, auto przyspieszyło do ok. 0,7 m/s i pojechało prosto; odchyłka z logu niewiarygodna, błąd pozycji do 1,4 m"
+20261212_134018;10;12_1331;butelki 0,69;1,00;21;3,9;17,8;"MPPI z butelkami, 1 okrążenie, udany: 19,3 s razem ze słusznym STOP-em przed butelką nr 1, pozostałe 4 ominięte, odstęp 4-6 cm, zgodność LiDAR-u z mapą średnio 76%, najmniej 60%"
+20261212_134640;10;12_1331;butelki 0,69;0,77;19;7,1;30,5;"MPPI z butelkami, NIEUDANY: zbędny STOP przy butelce w lewym górnym rogu, po ruszeniu auto zahaczyło o nią lewym bokiem i stanęło; test polecenia stop nie doszedł do skutku"
+20261212_140000;10;12_1354;butelki 0,69;2,31;35;6,4;30,9;"MPPI, 6 butelek, udany: 15,0 / 14,3 s, 0 postojów, odstęp zwykle 4-6 cm (raz ok. 0 cm na prawym łuku); na 3. okrążeniu jazda przerwana poleceniem jazda.sh stop, program zakończony po 1,5 s"
+20261212_140854;10;12_1354;przestawiane butelki;10,00;322;7,8;33,4;"MPPI, 10 okrążeń bez przerwy, butelki przestawiane w trakcie: 9 okrążeń po 14,1-16,7 s, jedno 188 s (postoje 165 i 5 s); 56 miniętych przeszkód, odstęp mediana 3,5 cm, 13 razy poniżej 2 cm; pełne dane w pomiary/przejazd_2026-12-12_1408_10_okrazen"

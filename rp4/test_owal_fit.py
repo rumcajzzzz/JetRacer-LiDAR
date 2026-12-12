@@ -4,7 +4,7 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from owal_fit import R, L, fit, stadium_dist  # noqa: E402
+from owal_fit import R, L, fit, stadium_dist
 
 
 def stadium_point(s, cx, cy, th):

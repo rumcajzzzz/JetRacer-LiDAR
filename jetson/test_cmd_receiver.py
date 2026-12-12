@@ -3,7 +3,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cmd_receiver import convert, DELTA_MAX, WHEELBASE, R_MIN, THR_MAX  # noqa: E402
+from cmd_receiver import convert, DELTA_MAX, WHEELBASE, R_MIN, THR_MAX
 
 
 def test_postoj():
