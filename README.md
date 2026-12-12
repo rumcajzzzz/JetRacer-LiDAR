@@ -1,389 +1,122 @@
-# JetRacer - Raspberry Pi 4
+# JetRacer (LiDAR + T265)
 
-ROS 2 environment for the JetRacer autonomous vehicle, responsible for sensor integration, odometry, robot visualization, SLAM, path planning, and future autonomous navigation.
+Jazda po owalnym torze z omijaniem przeszkód. Raspberry Pi 4 liczy położenie i trasę (ROS 2, Nav2), Jetson Nano steruje silnikiem i serwem.
 
-The system uses a Raspberry Pi 4 running ROS 2 Jazzy alongside an NVIDIA Jetson Nano responsible for vision processing and vehicle control.
+Instalator nie był jeszcze uruchomiony na aucie. Przy pierwszym razie trzymaj koła w powietrzu.
 
-## Hardware
+## Wymagania
 
-- Raspberry Pi 4 (8 GB RAM)
-- NVIDIA Jetson Nano (4 GB RAM)
-- RPLIDAR A1M8-R5
-- Intel RealSense T265
-- Waveshare JetRacer platform
+- karta RP4 z obrazem od Olka: Ubuntu 24.04, ROS 2 Jazzy z Nav2 i SLAM Toolbox, colcon, tmux, `~/t265_ws`, użytkownik `rb_jetracer`
+- karta Jetsona: JetPack 4.5, pakiet `jetracer`, librealsense 2.50
+- kabel Ethernet między RP4 a Jetsonem: instalatory pytają o ustawienie adresów `10.0.0.1` i `10.0.0.2`
+- Wi-Fi tylko do SSH i podglądu (nowa sieć: [Instrukcja.md](Instrukcja.md))
 
-## Software
+Wszystkie wersje i komendy instalacji: [WERSJE.md](WERSJE.md).
 
-- Ubuntu 24.04 Server (ARM64) - Raspberry Pi 4
-- ROS 2 Jazzy
-- Slamtec sllidar_ros2
-- Intel RealSense SDK (librealsense)
-- realsense-ros (original direct-connection configuration)
-- SLAM Toolbox
-- Nav2 (Navigation2)
-- RViz2 (Ubuntu laptop)
-- Python 3
-- UDP communication
+## Przed pobraniem repo
 
-## System Architecture
+- RP4 i Jetson mają internet (Wi-Fi), oba pobierają repo z GitHuba
+- laptop jest w tej samej sieci co one, żeby łączyć się przez SSH
+- kabel Ethernet łączy RP4 z Jetsonem
+- zegar na RP4 pokazuje dobrą datę (po włączeniu odczekaj ok. 2 minuty, inaczej `git clone` może się nie udać)
 
-The Raspberry Pi 4 handles sensor integration, mapping, localization, path planning, and future navigation control.
+Jak podłączyć je do nowej sieci: [Instrukcja.md](Instrukcja.md), sekcja „Nowa sieć Wi-Fi”.
 
-The Jetson Nano handles vision processing, communication with the Intel RealSense T265, and vehicle actuation.
+## Instalacja
 
-Current odometry communication:
-
-```text
-Intel RealSense T265
-        |
-        v
-   NVIDIA Jetson Nano
-        |
-        | UDP
-        v
-    Raspberry Pi 4
-        |
-        v
-   ROS 2 Odometry
-        |
-        v
-   SLAM / Navigation
-```
-
-The target architecture also includes transferring obstacle information generated from stereo disparity to the Raspberry Pi.
-
-## ROS 2 Workspaces
-
-- `~/ros2_ws` - Main JetRacer ROS 2 workspace
-- `~/t265_ws` - Intel RealSense T265 ROS 2 driver (original direct-connection configuration)
-
-The main workspace contains the LiDAR driver, robot description, configuration files, maps, and experimental scripts.
-
-## Project Structure
-
-```text
-ros2_ws/
-├── src/
-│   ├── sllidar_ros2/
-│   │
-│   └── jetracer_description/
-│       ├── config/
-│       │   ├── nav2_params.yaml
-│       │   ├── slam_no_loop.yaml
-│       │   └── ...
-│       │
-│       ├── launch/
-│       │   ├── jetracer_bringup.launch.py
-│       │   └── jetracer_model.launch.py
-│       │
-│       ├── maps/
-│       │   └── map03_1.*
-│       │
-│       ├── scripts/
-│       │   └── ...
-│       │
-│       ├── urdf/
-│       │   └── jetracer.urdf.xacro
-│       │
-│       └── meshes/
-│           └── *.stl
-│
-├── README.md
-├── .gitignore
-└── .gitmodules
-```
-
-ROS 2 bag recordings are stored separately in `slam_bags/` and are not intended to be tracked in Git.
-
-## Running JetRacer
-
-### Raspberry Pi 4 (SSH)
-
-Connect from the laptop:
+Na karcie RP4 od Olka `~/ros2_ws` już istnieje, więc tylko je aktualizujemy (workspace zostaje ten sam):
 
 ```bash
-ssh rp4
+cd ~/ros2_ws
+git stash          # odkłada lokalne zmiany, ta w launchu jest już w repo
+git pull https://github.com/rumcajzzzz/JetRacer-LiDAR.git main
+./instaluj.sh
 ```
 
-Source ROS 2 environments:
+Gdy `~/ros2_ws` nie ma:
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-source ~/ros2_ws/install/setup.bash
+git clone --recurse-submodules https://github.com/rumcajzzzz/JetRacer-LiDAR.git ~/ros2_ws
+~/ros2_ws/instaluj.sh
 ```
 
-For the original directly connected T265 configuration, also source:
+Na Jetsonie (`~/jetracer` to biblioteka NVIDII, więc repo idzie obok):
 
 ```bash
-source ~/t265_ws/install/setup.bash
+git clone https://github.com/rumcajzzzz/JetRacer-LiDAR.git ~/jetracer-lidar
+bash ~/jetracer-lidar/jetson/instaluj.sh
 ```
 
-Verify Intel RealSense T265 detection when needed:
+## Jazda
+
+Auto na taśmie startowej, T265 wpięta w Jetsona.
 
 ```bash
-rs-enumerate-devices
-lsusb
+./t265_start.sh     # na Jetsonie
+./start.sh          # na RP4, silniki stoją
+./jazda.sh 3        # na RP4, 3 okrążenia, Ctrl+C zatrzymuje
 ```
 
-These commands should be executed on the computer physically connected to the T265. They are diagnostic checks and are not required for normal ROS 2 operation.
+## Opcje uruchamiania
 
-### Robot Bringup
+Z laptopa (`laptop/jedz.sh`):
 
-The existing base launch command is:
-
-```bash
-ros2 launch jetracer_description jetracer_bringup.launch.py
-```
-
-The original bringup configuration includes:
-
-- Intel RealSense T265 ROS 2 driver
-- RPLIDAR A1 laser scans
-- JetRacer URDF model
-- Robot TF transformations
-
-The newer architecture receives T265 odometry over UDP from the Jetson Nano. Integration of the UDP receiver into the unified bringup procedure is part of the ongoing work.
-
-### Laptop (RViz2)
-
-```bash
-source /opt/ros/jazzy/setup.bash
-rviz2
-```
-
-Load the saved RViz2 configuration.
-
-Use the appropriate `Fixed Frame`:
-
-- `odom_frame` - Original odometry visualization configuration
-- `map` - SLAM and Nav2 map visualization
-
-## ROS 2 Topics and TF
-
-Main topics used in the project:
-
-| Topic | Description |
+| Komenda | Co robi |
 |---|---|
-| `/scan` | RPLIDAR laser scans |
-| `/camera/pose/sample` | T265 odometry in the original direct-connection configuration |
-| `/robot_description` | JetRacer URDF model |
-| `/map` | Occupancy grid map |
-| `/global_costmap/costmap` | Nav2 global costmap |
-| `/global_costmap/published_footprint` | Robot footprint |
-| `/plan` | Generated path |
+| `./jedz.sh mppi [N]` | jazda na MPPI, kamera na Jetsonie |
+| `./jedz.sh rpp [N]` | jazda na RPP, kamera na Jetsonie |
+| `./jedz.sh rp4-amcl [N]` | wszystko na RP4, AMCL, omijanie samym LiDAR-em |
+| `./jedz.sh rp4-slam [N]` | wszystko na RP4, SLAM Toolbox, bez omijania |
+| `./jedz.sh teleop` | jazda klawiszami |
+| `./jedz.sh symulacja [rpp\|mppi]` | próba kontrolera bez silników |
+| `./jedz.sh kamera jetson\|rp4` | przełączenie trybu po przełożeniu kabla T265 |
+| `./jedz.sh stan` / `stop` / `koniec` | co działa / zatrzymanie jazdy / zatrzymanie wszystkiego |
 
-The UDP odometry receiver provides the connection between Jetson Nano and ROS 2 on the Raspberry Pi.
+`N` to liczba okrążeń (domyślnie 3). `--bez-przeszkod` wyłącza omijanie.
 
-### TF Configuration
+Na RP4:
 
-The original odometry TF structure:
-
-```text
-odom_frame
-└── camera_pose_frame
-    └── base_link
-        ├── laser
-        ├── t265_tracking_center
-        ├── front_left_wheel
-        ├── front_right_wheel
-        ├── rear_left_wheel
-        └── rear_right_wheel
-```
-
-The navigation system requires a consistent localization transform chain between `map`, `odom`, and `base_link`.
-
-During initial Nav2 planning tests, a temporary static `map → base_link` transform was used. This is a test configuration, not the final localization solution.
-
-## SLAM Toolbox
-
-SLAM Toolbox has been integrated and tested using RPLIDAR scans and T265 odometry.
-
-### Configuration
-
-An experimental configuration is stored in:
-
-```text
-src/jetracer_description/config/slam_no_loop.yaml
-```
-
-Loop closing was disabled:
-
-```yaml
-do_loop_closing: false
-```
-
-This resolved the observed sudden map displacement problem during testing.
-
-### Generated Maps
-
-The environment was mapped and saved for further navigation experiments.
-
-Example:
-
-```text
-src/jetracer_description/maps/map03_1.yaml
-```
-
-Map resolution:
-
-```text
-0.03 m/cell
-```
-
-The saved map has been successfully loaded and visualized in RViz2.
-
-ROS 2 bag recordings have also been used for testing and analysis of mapping data.
-
-## Nav2 - Path Planning
-
-Initial Nav2 configuration and path planning tests have been completed.
-
-Configuration file:
-
-```text
-src/jetracer_description/config/nav2_params.yaml
-```
-
-### Planner Configuration
-
-Selected global planner:
-
-**Smac Hybrid-A\***
-
-Motion model:
-
-**Dubins**
-
-Main parameters:
-
-| Parameter | Value |
+| Komenda | Co robi |
 |---|---|
-| Minimum turning radius | 0.45 m |
-| Robot footprint | 0.275 × 0.20 m |
-| Map resolution | 0.03 m/cell |
+| `./start.sh` | uruchamia LiDAR, lokalizację i Nav2, silniki stoją |
+| `./start.sh rpp` / `mppi` | wybór kontrolera |
+| `./start.sh stan` / `stop` | co działa / zatrzymanie wszystkiego |
+| `./jazda.sh [N]` | jazda po owalu, restartuje AMCL |
+| `./jazda.sh sprawdz` | tylko odczyt pozycji z AMCL, bez jazdy |
+| `./jazda.sh stop` | łagodne zatrzymanie |
+| `./tylko_rp4.sh mapa` / `zapisz NAZWA` | mapowanie SLAM-em i zapis mapy |
+| `./tylko_rp4.sh slam` / `amcl` | przygotowanie jazdy na RP4 |
+| `./tylko_rp4.sh jedz slam\|amcl [N]` | jazda na RP4 |
+| `./t265_tryb.sh jetson\|rp4 [skala]` | gdzie jest kamera T265 |
+| `./instaluj.sh --kalibracja` | nadpisuje owal z karty owalem z repo |
 
-The planner accounts for vehicle dimensions, obstacles, and minimum turning radius.
+Opcje po `./jazda.sh [N]` idą do `owal_jazda.py`:
 
-### Completed Tests
+| Opcja | Domyślnie | Co robi |
+|---|---|---|
+| `--okrazenia` | 3 | liczba okrążeń |
+| `--przeszkody 0` | 1 | wyłącza omijanie przeszkód |
+| `--kamera 0` | 1 | omijanie bez kamery, tylko LiDAR |
+| `--pas` | 0.25 | szerokość pasa, w którym szukane są przeszkody [m] |
+| `--okno` | 1.8 | długość odcinka trasy przed autem dawana kontrolerowi [m] |
+| `--brama 0` | 1 | wyłącza kontrolę miejsca startu (przy włączonej auto musi stać do 5 cm i 5° od zapisanego startu) |
+| `--owal`, `--mapa` | `~/kalib/owal.json`, mapa pokoju | inne pliki trasy i mapy |
 
-- Loading a previously generated occupancy grid map
-- Configuring and activating Nav2 Map Server
-- Configuring the global costmap
-- Configuring Nav2 Planner Server
-- Generating paths with Smac Hybrid-A*
-- Visualizing generated paths in RViz2
-- Testing paths with different target points
-- Experimenting with custom costmaps and track paths
+## Układ
 
-The current system can generate collision-aware paths on a static map.
-
-Some waypoint sequences still require improvements because of the vehicle's nonholonomic motion constraints.
-
-**Important:** Successful path generation does not yet mean that the JetRacer can physically follow the generated path.
-
-## Planned Navigation and Control
-
-The next development stage focuses on integrating perception, path planning, and vehicle control.
-
-### Obstacle Detection and Sensor Integration
-
-- Generate disparity maps from T265 stereo images
-- Convert disparity information into 3D point clouds
-- Transfer point cloud data from Jetson Nano to Raspberry Pi 4
-- Publish received data as ROS 2 `PointCloud2` messages
-- Integrate LiDAR and stereo obstacle data into Nav2 costmaps
-
-### Path Following
-
-- Configure a Nav2 path-following controller
-- Evaluate Regulated Pure Pursuit for trajectory tracking
-- Implement a simplified Ackermann/bicycle kinematic model
-- Convert velocity commands into `throttle` and `steering`
-- Calibrate steering limits and vehicle velocity
-- Send control commands from Raspberry Pi 4 to Jetson Nano
-
-### System Integration
-
-- Complete communication between Jetson Nano and Raspberry Pi 4
-- Synchronize system clocks using chrony
-- Integrate mapping, localization, planning, and control
-- Implement communication watchdog and emergency stopping
-- Test autonomous navigation and obstacle avoidance
-
-## Diagnostics
-
-List ROS 2 topics:
-
-```bash
-ros2 topic list
+```
+├── src/       -> ~/ros2_ws/src   model auta, launch, konfiguracje, mapy
+├── jazda/     -> ~ na RP4        (instaluj.sh kopiuje pliki płasko do ~)
+│   ├── uruchamianie/   start.sh, jazda.sh, tylko_rp4.sh, t265_tryb.sh
+│   ├── trasa/          jazda po owalu, objazd przeszkód, archiwum/ (etapy 05a, 06)
+│   ├── kalibracja/     owal i kamera: skrypty, kalib/ (owal.json, t265.yaml)
+│   ├── ustawienia/     Nav2 i AMCL, mapy/ (mapa pokoju)
+│   ├── komunikacja/    mosty do Jetsona i T265, uslugi/ (systemd)
+│   ├── podglad/        mapa na żywo
+│   ├── pomiary/        jednorazowe pomiary
+│   └── testy/          testy, symulacja, teleop
+├── jetson/    -> ~ na Jetsonie   silnik, serwo, kamera T265
+└── laptop/                       to samo z laptopa przez SSH
 ```
 
-Check LiDAR scan frequency:
-
-```bash
-ros2 topic hz /scan
-```
-
-Check LiDAR data:
-
-```bash
-ros2 topic echo /scan --once
-```
-
-Check the published map:
-
-```bash
-ros2 topic echo /map --once
-```
-
-Verify odometry transformation in the original TF configuration:
-
-```bash
-ros2 run tf2_ros tf2_echo odom_frame base_link
-```
-
-## Current Status (12.11.2026)
-
-### Completed
-
-- [x] Raspberry Pi 4 Ubuntu Server configuration
-- [x] ROS 2 Jazzy installation
-- [x] RPLIDAR integration with ROS 2
-- [x] Intel RealSense T265 odometry
-- [x] UDP odometry transfer from Jetson Nano to Raspberry Pi 4
-- [x] ROS 2 odometry receiver implementation
-- [x] JetRacer URDF/Xacro model
-- [x] Sensor TF configuration
-- [x] RViz2 visualization
-- [x] Initial unified bringup launch file
-- [x] SLAM Toolbox integration and mapping tests
-- [x] SLAM loop-closing issue resolved for experimental mapping
-- [x] Saving and loading occupancy grid maps
-- [x] Initial Nav2 configuration
-- [x] Smac Hybrid-A* path planning
-- [x] Robot footprint and turning radius configuration
-- [x] Path visualization in RViz2
-
-### In Progress / Planned
-
-- [ ] Disparity-based obstacle detection
-- [ ] Point cloud transmission over UDP
-- [ ] Integration of LiDAR and stereo obstacle information
-- [ ] Improved localization integration for Nav2
-- [ ] Full Nav2 navigation and path following
-- [ ] Ackermann steering control implementation
-- [ ] Conversion from ROS 2 velocity commands to `throttle` and `steering`
-- [ ] Raspberry Pi → Jetson control communication
-- [ ] Clock synchronization between computers
-- [ ] Autonomous obstacle avoidance
-- [ ] End-to-end autonomous driving tests
-
-## Shutdown
-
-Stop ROS 2 processes using `Ctrl+C`.
-
-Safely shut down Raspberry Pi:
-
-```bash
-sudo poweroff
-```
+Dokumentacja, etapy prac, dziennik i pomiary są na gałęzi [`dokumentacja`](../../tree/dokumentacja).

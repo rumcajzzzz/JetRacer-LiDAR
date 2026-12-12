@@ -1,207 +1,234 @@
-# JetRacer — instrukcja obsługi RP4
+# Instrukcja uruchomienia
 
-## 1. Połączenie z RP4
+RP4 liczy położenie i trasę, Jetson steruje silnikiem i serwem. Najpierw łączymy się z oboma, potem potrzebna jest mapa pokoju, na mapie owal, a dopiero wtedy wybieramy, czym jechać. Każdy krok zależy od poprzedniego.
 
-1. **USB–UART.** Podłącz adapter do RP4 i otwórz port szeregowy w PuTTY. Zaloguj się i połącz RP4 z tą samą siecią Wi-Fi co laptop.
-2. **SSH.** Na laptopie uruchom `sudo arp-scan --localnet`. Odczytaj IP z wiersza z adresem MAC `e4:5f:01:48:5b:74`. Podstaw IP za `X.X.X.X` i połącz się. Login i hasło do przekazanego obrazu to `rb_jetracer`.
+W tym samym pokoju i z torem w tym samym miejscu mapa i owal są już w repo, więc po kroku 1 można przejść od razu do jazdy.
 
-   ```bash
-   ssh rb_jetracer@X.X.X.X
-   ```
+## Drzewko
 
-## 2. ROS 2 i kamera T265
-
-Na RP4 wykonaj raz w każdej nowej sesji terminala, w której używasz ROS 2:
-
-```bash
-source ~/ros2_ws/install/setup.bash
-P="$HOME/ros2_ws/src/jetracer_description"
+```
+1. Połączenie po SSH i instalacja
+   |
+2. Mapa pokoju ------------------ 5. Planowanie w RViz (bez jazdy)
+   |
+3. Owal na mapie
+   |
+4. Jazda
+   |-- 4A. MPPI            kamera na Jetsonie    ./jedz.sh mppi 3
+   |-- 4B. RPP             kamera na Jetsonie    ./jedz.sh rpp 3
+   |-- 4C. AMCL            wszystko na RP4       ./jedz.sh rp4-amcl 3
+   `-- 4D. SLAM Toolbox    wszystko na RP4       ./jedz.sh rp4-slam 3
 ```
 
-T265 jest podłączona bezpośrednio do RP4. Przed bringup wpisz `lsusb`. Jeśli widzisz **Intel Myriad** lub nie ma kamery na liście, wypnij i wepnij USB do RP4, uruchom `rs-enumerate-devices` i ponownie sprawdź `lsusb`. Po poprawnej inicjalizacji kamera powinna być widoczna jako **Intel RealSense T265**.
+## Przed każdą jazdą
 
-## 3. Gdzie co jest
+- auto dokładnie na taśmie startowej (program tego nie sprawdzi)
+- okno zasłonięte, słońce oślepia T265
+- ludzie co najmniej 0,7 m od auta
+- bateria silników powyżej 11 V
+- Ctrl+C zatrzymuje auto, z drugiego terminala `./jedz.sh stop`
 
-Na gotowym obrazie RP4 projekt jest w `~/ros2_ws`. Poniższe foldery znajdują się w `src/jetracer_description/`.
+Skrypty z `laptop/` i `jazda/uruchamianie/tylko_rp4.sh` powstały po ostatniej jeździe i były sprawdzone tylko na atrapach. Przy pierwszym użyciu trzymaj koła w powietrzu.
 
-| Folder | Zawartość |
-|---|---|
-| `launch/` | Bringup obu czujników i modelu. Osobny launch samego modelu. |
-| `config/` | Ustawienia SLAM, planera, map kosztów i wygładzania. |
-| `maps/` | Zapisana mapa `map03_1` i gotowa mapa owalna `map03_oval`. |
-| `scripts/` | Publikacja ścieżki owalnej, tworzenie mapy owalnej i test wygładzania. |
-| `urdf/`, `meshes/` | Model robota i ramy TF czujników. |
+---
 
-W `src/` są też sterownik LiDAR-a `sllidar_ros2` i most UDP odometrii `jetracer_udp_bridge` dla wariantu z T265 na Jetsonie.
+## 1. Połączenie po SSH
 
-## 4. Moduły i topiki
+Potrzebne: laptop z Bashem (Ubuntu albo Git Bash), karta RP4 z obrazem od Olka (`~/ros2_ws`, `~/t265_ws`), Jetson z JetPack i pakietem `jetracer`. Laptop, RP4 i Jetson w tej samej sieci Wi-Fi.
 
-| Moduł | Co robi |
-|---|---|
-| RPLIDAR | Publikuje skany na `/scan`. |
-| RealSense T265 | Publikuje odometrię na `/camera/pose/sample`. |
-| Model i TF | `/robot_description` zawiera model. `/tf` i `/tf_static` opisują położenie ramek robota i czujników. |
-| SLAM Toolbox | Z `/scan` i TF buduje `/map`. Publikuje też TF `map → odom_frame`. |
-| Map Server | Wczytuje YAML i PGM. Publikuje `/map` lub `/oval_map`, zależnie od konfiguracji. |
-| Planner Server | Z mapy tworzy `/global_costmap/costmap`. Na żądanie `/compute_path_to_pose` oblicza ścieżkę metodą Smac Hybrid-A* i publikuje `/plan`. |
-| Ścieżka referencyjna | `/track_path` zawiera zdefiniowany owal w ramie `map`. |
-| Smoother Server | Przyjmuje ścieżkę przez akcję `/smooth_path` i zwraca wersję wygładzoną. |
+1. Kabel Ethernet (`instaluj.sh` pyta o ustawienie adresu, niżej wersja ręczna): RP4 `10.0.0.1/24`, Jetson `10.0.0.2/24`, bez bramy.
 
-### Skrypty w `scripts/`
-
-| Skrypt | Co robi |
-|---|---|
-| `oval_reference_path.py` | Publikuje owal na `/track_path`. Owal jest przybliżeniem toru. Przed jazdą dopasuj go do rzeczywistego przebiegu toru. |
-| `generate_oval_costmap.py` | Z `/map` i `/track_path` tworzy mapę owalu. Koszt rośnie wraz z odległością od ścieżki, a obszar dalej niż 0,30 m od niej jest oznaczany jako nieprzejezdny. Skrypt zapisuje YAML i dwa pliki PGM w `maps/`. |
-| `test_constrained_smoother.py` | Wysyła `/track_path` do Smoother Servera. Publikuje `/test_oval_original` i `/test_oval_smoothed` do porównania w RViz. W tej próbie kontrola kolizji jest wyłączona. |
-
-## 5. Tylko mapowanie
-
-**Tor Waveshare.** Przed rozpoczęciem mapowania ustaw JetRacera w miejscu oznaczonym taśmą na planszy. Od tej pozycji startowej zależy położenie owalu `/track_path` na zapisanej mapie.
-
-1. **Terminal 1 — bringup.** Launch uruchamia sterownik T265 z włączoną odometrią, sterownik RPLIDAR A1, model z `jetracer_model.launch.py` oraz statyczny TF `camera_pose_frame → base_link`.
-
+   RP4, w `/etc/netplan/50-cloud-init.yaml` pod `network: ethernets:`, potem `sudo netplan apply`:
+   ```yaml
+   eth0:
+     optional: true
+     dhcp4: true
+     addresses: [10.0.0.1/24]
+   ```
+   Jetson:
    ```bash
-   ros2 launch jetracer_description jetracer_bringup.launch.py
+   sudo nmcli con mod "Wired connection 1" ipv4.method manual ipv4.addresses 10.0.0.2/24 ipv4.gateway "" ipv4.never-default yes
+   sudo nmcli con up "Wired connection 1"
+   ```
+2. Wpisz adresy Wi-Fi do `laptop/ustawienia.env`.
+3. Zainstaluj programy na obu urządzeniach, jak w [README.md](README.md) (`instaluj.sh`). Zamiast tego można wgrać je z laptopa:
+   ```bash
+   cd laptop
+   ./polacz.sh klucz   # klucz SSH i test połączenia
+   ./wgraj.sh          # kopiuje pliki, zapyta o hasło sudo
+   ./polacz.sh         # wszystko powinno być OK
    ```
 
-2. **Terminal 2 — SLAM.** W RViz na laptopie ustaw `Fixed Frame: map` i dodaj `Map` z `/map`. Przesuń pojazd po pokoju, żeby zebrać skany.
+Ręcznie: `ssh rb_jetracer@<adres RP4>` i `ssh jetson@<adres Jetsona>`. Bez Wi-Fi: RP4 przez USB-UART, Jetson przez USB (115200).
 
-   ```bash
-   ros2 launch slam_toolbox online_async_launch.py slam_params_file:="$P/config/slam_no_loop.yaml"
-   ```
+## Nowa sieć Wi-Fi
 
-3. **Terminal 3 — zapis.** Zachowaj oba pliki mapy do kolejnych prób.
+Laptop, RP4 i Jetson muszą być w tej samej sieci. Sama jazda idzie po kablu, Wi-Fi służy do SSH i podglądu. Bez sieci wejdź na RP4 przez USB-UART, na Jetsona przez USB (115200).
 
-   ```bash
-   ros2 run nav2_map_server map_saver_cli -f "$HOME/map_nowa"
-   ```
-
-### Rosbag — nagranie i odtworzenie przejazdu
-
-Rosbag zapisuje wiadomości ROS 2. Można z niego odtworzyć przejazd i powtórzyć mapowanie bez ponownego poruszania robotem.
-
-**Nagrywanie na RP4.** Po uruchomieniu bringup zacznij nagrywanie przed ruszeniem pojazdu. Jeśli chcesz zachować również gotową mapę z sesji SLAM, dopisz `/map` do listy topików.
+RP4:
 
 ```bash
-ros2 bag record -o pokoj_przejazd --topics /scan /camera/pose/sample /tf /tf_static
-# Po przejeździe zakończ nagrywanie przez Ctrl+C.
-ros2 bag info pokoj_przejazd
+sudo tee /etc/netplan/60-wifi.yaml > /dev/null <<'KONIEC'
+network:
+  version: 2
+  wifis:
+    wlan0:
+      dhcp4: true
+      access-points:
+        "NAZWA_SIECI":
+          password: "HASLO_DO_SIECI"
+KONIEC
+sudo chmod 600 /etc/netplan/60-wifi.yaml
+sudo netplan apply
+ip -4 addr show wlan0     # adres RP4
 ```
 
-**Powtórne mapowanie.** Zatrzymaj bringup na żywo. Uruchom SLAM z czasem odtwarzania, a w drugim terminalu odtwórz skany, odometrię i TF z nagrania.
+Jetson:
 
 ```bash
-# Terminal SLAM
-ros2 launch slam_toolbox online_async_launch.py \
-  slam_params_file:="$P/config/slam_no_loop.yaml" use_sim_time:=true
-
-# Terminal odtwarzania
-ros2 bag play pokoj_przejazd --clock --topics /scan /camera/pose/sample /tf /tf_static
+sudo nmcli dev wifi connect "NAZWA_SIECI" password "HASLO_DO_SIECI"
+ip -4 addr show wlan0     # adres Jetsona
 ```
 
-Do samego planowania na gotowej mapie wystarczą pliki YAML i PGM wczytane przez Map Server (sekcja 6). Przed użyciem istniejącego rosbag sprawdź przez `ros2 bag info NAZWA_BAGA`, czy zawiera gotową `/map`, czy dane do ponownego mapowania.
+Nowe adresy wpisz do `laptop/ustawienia.env`. Adres nadaje router, więc może się zmienić. Hasła do sieci nie wrzucaj do repo.
 
-## 6. Planowanie na zapisanej mapie
+## 2. Mapa pokoju
 
-Poniższa procedura pokazuje planowanie od nieruchomej pozycji startowej do celu, bez uruchamiania czujników, SLAM ani napędu. W RViz ustaw `Fixed Frame: map`.
+Gotowa mapa: `jazda/ustawienia/mapy/pokoj_2026-12-11`. Nową robi się tylko po zmianie pokoju albo ustawienia mebli.
 
-1. **Terminal 1 — mapa.** Wczytaj mapę pokoju zapisaną w sekcji 5. Jeśli chcesz użyć mapy z repo, podstaw `$P/maps/map03_1.yaml` jako ścieżkę do YAML-a.
+Który kod: `tylko_rp4.sh` (SLAM Toolbox z `slam_no_loop.yaml`), `teleop.py`.
 
+1. Auto na taśmie startowej. Najprościej z kamerą w RP4: przełóż kabel (niebieski port USB), potem na laptopie `./jedz.sh kamera rp4`.
+2. Na RP4:
    ```bash
-   ros2 run nav2_map_server map_server --ros-args -p yaml_filename:="$HOME/map_nowa.yaml"
+   ./start.sh stop
+   ./tylko_rp4.sh mapa
    ```
-
-2. **Terminal 2 — aktywacja mapy.** W RViz dodaj `Map` z `/map`. Odczytaj współrzędne wolnego punktu startowego, w którym mieści się cały pojazd.
-
+3. Na laptopie przejedź powoli pokój: `./jedz.sh teleop`
+4. Wróć autem na taśmę, ustaw równo i jeszcze przy działającym SLAM wyznacz owal (krok 3). Potem:
    ```bash
-   ros2 lifecycle set /map_server configure
-   ros2 lifecycle set /map_server activate
+   ./tylko_rp4.sh zapisz nowa_mapa
+   ./tylko_rp4.sh stop
    ```
+5. Wpisz nową mapę w `amcl_owal.yaml` (`yaml_filename`) i `owal_jazda.py` (`--mapa`), a w `costmap_podglad.yaml` jej początek (`origin_x`, `origin_y`).
+6. Kamera z powrotem na Jetsona: przełóż kabel, `./jedz.sh kamera jetson`.
 
-3. **Terminal 3 — pozycja startowa.** Podstaw współrzędne w metrach za `START_X` i `START_Y`. `--yaw 0` ustawia pojazd przodem w stronę dodatniej osi X mapy. Używaj tej statycznej transformacji w teście bez innego źródła TF dla `base_link`. Do jazdy potrzebna jest aktualizowana pozycja robota w mapie.
+## 3. Owal na mapie
 
-   ```bash
-   ros2 run tf2_ros static_transform_publisher --x START_X --y START_Y --yaw 0 \
-     --frame-id map --child-frame-id base_link
-   ```
+Owal to trasa, po której auto jedzie. Leży w `~/kalib/owal.json` razem z miejscem startu. Dla naszego pokoju jest gotowy.
 
-4. **Terminal 4 — Planner Server.** Wczytuje `/map` do globalnej mapy kosztów.
+Po zmianie mapy (tego jeszcze nie sprawdzaliśmy): tor leży zawsze tak samo względem taśmy, więc owal liczy się od miejsca startu.
 
-   ```bash
-   ros2 run nav2_planner planner_server --ros-args --params-file "$P/config/nav2_params.yaml"
-   ```
+1. Auto równo na taśmie, SLAM z kroku 2 wciąż działa (`./start.sh` tu nie użyjemy, ustawiłby auto według starej mapy).
+2. Na RP4: `python3 ~/owal_od_startu.py zapisz`
+3. Jeśli auto zjeżdża coraz bardziej na końcu toru, popraw kąt, np. `python3 ~/owal_od_startu.py 1.5 zapisz`
 
-5. **Terminal 2 — aktywacja i cel.** W RViz dodaj `Map` z `/global_costmap/costmap` i `Path` z `/plan`. Podstaw współrzędne celu za `X` i `Y`.
+Z butelek (`kalibracja.py`, tak powstał pierwszy owal): `baza` na pustym torze, ustaw 8 butelek, `wszystkie`, `dopasuj`. Uwaga: `dopasuj` zapisuje owal bez miejsca startu (`start_olka`), więc przed tym zrób kopię `owal.json` i przepisz z niej to pole.
 
-   ```bash
-   ros2 lifecycle set /planner_server configure
-   ros2 lifecycle set /planner_server activate
-   ros2 action send_goal /compute_path_to_pose nav2_msgs/action/ComputePathToPose \
-     "{goal: {header: {frame_id: map}, pose: {position: {x: X, y: Y}, orientation: {w: 1.0}}}, planner_id: GridBased, use_start: false}"
-   ```
+## 4. Jazda
 
-W dotychczasowych próbach używano zapisanej mapy z rosbag. Powyżej Map Server udostępnia mapę z plików, dzięki czemu nagranie nie jest potrzebne.
+Wszystkie polecenia z folderu `laptop/`. Skrypt sam uruchomi programy i ruszy dopiero po wpisaniu `start`. Liczba to okrążenia.
 
-## 7. Tunel wokół owalu do prób na torze
-
-1. Ustaw JetRacera na oznaczeniu z taśmy na planszy Waveshare i zapisz mapę toru zgodnie z sekcją 5. Wczytaj ją jako `/map` i uruchom standardowy Planner Server jak w sekcji 6. W RViz obejrzyj bazową mapę kosztów.
-2. Uruchom skrypt owalu w osobnym terminalu. Wyświetl `/track_path` na tle `/map` i dopasuj owal do toru przed generowaniem tunelu.
-
-   ```bash
-   python3 "$P/scripts/oval_reference_path.py"
-   ```
-
-3. Gdy `/map` i `/track_path` są dostępne, uruchom generator w drugim terminalu. Korzysta on z mapy bazowej `/map`. Wyniki nadpiszą `map03_oval.yaml` oraz powiązane pliki PGM.
-
-   ```bash
-   python3 "$P/scripts/generate_oval_costmap.py"
-   ```
-
-4. Uruchom drugi Map Server dla `/oval_map` i aktywuj go. Zatrzymaj standardowy Planner Server i uruchom go z konfiguracją owalną.
-
-   ```bash
-   # Terminal mapy owalnej
-   ros2 run nav2_map_server map_server --ros-args -r __node:=oval_map_server \
-     -p yaml_filename:="$P/maps/map03_oval.yaml" -p topic_name:=/oval_map
-
-   # Terminal poleceń
-   ros2 lifecycle set /oval_map_server configure
-   ros2 lifecycle set /oval_map_server activate
-
-   # Terminal planera
-   ros2 run nav2_planner planner_server --ros-args --params-file "$P/config/nav2_params_oval_costmap.yaml"
-
-   # Terminal poleceń
-   ros2 lifecycle set /planner_server configure
-   ros2 lifecycle set /planner_server activate
-   ```
-
-5. W RViz obejrzyj `/global_costmap/costmap` i ponów test planowania z sekcji 6. Mapa tunelu uwzględnia przeszkody z zapisanej mapy. Do testów z nowo ustawianymi przeszkodami dodaj aktualizację kosztów ze skanów `/scan`. Obie konfiguracje planera w repo mają warstwy statyczną i inflacji.
-
-## 8. Wygładzanie ścieżki
-
-Zostaw uruchomione Planner Server i skrypt publikujący `/track_path`. Uruchom Smoother Server, a potem skrypt testowy.
+### 4A. MPPI
 
 ```bash
-# Terminal Smoother Servera
+./jedz.sh mppi 3
+```
+Który kod: Jetson `t265_jetson.py`, `cmd_receiver.py`; RP4 `start.sh`, `jazda.sh`, `owal_jazda.py`, `przeszkody.py`, `nav2_mppi.yaml`.
+1. T265 wpięta w Jetsona, auto na taśmie.
+2. Polecenie wyżej, potem `start`.
+
+To wersja z ostatniego przejazdu: 10 okrążeń.
+
+### 4B. RPP
+
+```bash
+./jedz.sh rpp 3
+```
+Który kod: jak 4A, tylko `nav2_owal.yaml`.
+1. T265 w Jetsonie, auto na taśmie.
+2. Polecenie wyżej, potem `start`.
+
+Na pustym torze trzymał linię trochę równiej niż MPPI (2,0 cm wobec 2,4 cm).
+
+Sam owal bez omijania (4A i 4B): `./jedz.sh mppi 3 --bez-przeszkod`
+
+### 4C. AMCL, wszystko na RP4
+
+```bash
+./jedz.sh kamera rp4    # po przełożeniu kabla
+./jedz.sh rp4-amcl 3
+```
+Który kod: `tylko_rp4.sh`, `~/etapy/06/` (wersja z etapu 6).
+Po jeździe wróć z kamerą: kabel do Jetsona i `./jedz.sh kamera jetson`. Omija przeszkody samym LiDAR-em, więc nie widzi niższych niż ok. 11 cm. Jetson tylko steruje.
+
+### 4D. SLAM Toolbox, wszystko na RP4
+
+```bash
+./jedz.sh kamera rp4
+./jedz.sh rp4-slam 3
+```
+Który kod: `tylko_rp4.sh`, `~/etapy/05a/` (`owal_jazda.py`, `slam_lokalizacja.yaml`).
+Bez omijania. Wyjeżdżał poza linię na łukach. Potrzebuje plików `pokoj_2026-12-11.posegraph` i `.data` w `~/mapy` (15 MB, nie ma ich w repo, powstają przy `zapisz`).
+
+### Inne
+
+| Polecenie | Co robi |
+|---|---|
+| `./jedz.sh symulacja mppi` | próba kontrolera bez silników |
+| `./jedz.sh teleop` | jazda klawiszami |
+| `./jedz.sh stan` | co działa |
+| `./jedz.sh stop` | zatrzymuje jazdę |
+| `./jedz.sh koniec` | zatrzymuje wszystko |
+
+Mapa na żywo: `http://<adres RP4>:8080`
+
+## 5. Planowanie w RViz, bez jazdy
+
+Część przygotowana przez Olka: trasa z planera Nav2, mapa kosztów z tunelem i wygładzanie. Nic nie rusza silnikami. Wcześniej `./start.sh stop`, na RP4 `source ~/ros2_ws/install/setup.bash` i `P=~/ros2_ws/src/jetracer_description`. Każdy węzeł w osobnym terminalu, w RViz `Fixed Frame: map`.
+
+Ścieżka do punktu (Smac Hybrid-A*, zamiast `X Y` i `START_X START_Y` wpisz współrzędne wolnych miejsc):
+
+```bash
+ros2 run nav2_map_server map_server --ros-args -p yaml_filename:="$P/maps/map03_1.yaml"
+ros2 lifecycle set /map_server configure && ros2 lifecycle set /map_server activate
+ros2 run tf2_ros static_transform_publisher --x START_X --y START_Y --frame-id map --child-frame-id base_link
+ros2 run nav2_planner planner_server --ros-args --params-file "$P/config/nav2_params.yaml"
+ros2 lifecycle set /planner_server configure && ros2 lifecycle set /planner_server activate
+ros2 action send_goal /compute_path_to_pose nav2_msgs/action/ComputePathToPose \
+  "{goal: {header: {frame_id: map}, pose: {position: {x: X, y: Y}, orientation: {w: 1.0}}}, planner_id: GridBased, use_start: false}"
+```
+
+Tunel wokół owalu (dalej niż 0,30 m od owalu nieprzejezdne):
+
+```bash
+python3 "$P/scripts/oval_reference_path.py"      # publikuje owal na /track_path
+python3 "$P/scripts/generate_oval_costmap.py"    # zapisuje map03_oval
+ros2 run nav2_map_server map_server --ros-args -r __node:=oval_map_server -p yaml_filename:="$P/maps/map03_oval.yaml" -p topic_name:=/oval_map
+ros2 lifecycle set /oval_map_server configure && ros2 lifecycle set /oval_map_server activate
+ros2 run nav2_planner planner_server --ros-args --params-file "$P/config/nav2_params_oval_costmap.yaml"
+```
+
+Wygładzanie owalu (przy działającym `oval_reference_path.py`):
+
+```bash
 ros2 run nav2_smoother smoother_server --ros-args --params-file "$P/config/constrained_smoother.yaml"
-
-# Drugi terminal
-ros2 lifecycle set /smoother_server configure
-ros2 lifecycle set /smoother_server activate
+ros2 lifecycle set /smoother_server configure && ros2 lifecycle set /smoother_server activate
 python3 "$P/scripts/test_constrained_smoother.py"
 ```
 
-W RViz dodaj widoki `Path` dla `/test_oval_original` i `/test_oval_smoothed`.
+Konfiguracje RViz są w `Konfiguracje Rviz.zip`.
 
-## 9. TODO
+## Gdy coś nie działa
 
-1. **Mapa pokoju.** Zmapować pokój, w którym będą prowadzone testy, i zapisać mapę zgodnie z sekcją 5. Podczas mapowania warto też nagrać rosbag z przejazdu.
-2. **RP4 → Jetson.** Wysłać `steering` z RP4 po Ethernet i odebrać go na Jetsonie. Najpierw potwierdzić fizyczny skręt kół przy wyłączonym napędzie, potem sprawdzić sterowanie podczas krótkiej jazdy.
-3. **Kontroler śledzenia.** Zacząć od Regulated Pure Pursuit (RPP). Na podstawie ścieżki i aktualnej pozycji kontroler wyznacza prędkość liniową i kątową. MPPI zostawić na później, po uruchomieniu i przetestowaniu punktów 4–5.
-4. **Przeliczenie komend.** Na RP4 napisać skrypt przeliczający prędkość liniową i kątową na `steering` oraz `throttle` dla JetRacera.
-5. **Jazda po ścieżce.** Przesłać oba sygnały do Jetsona, przetestować przejazd i dostroić kontroler.
-6. **Tor z przeszkodami.** Przygotować mapę kosztów z tunelem według sekcji 7 i sprawdzić jazdę na rzeczywistym torze z przeszkodami.
+| Objaw | Co zrobić |
+|---|---|
+| brak pozycji z kamery | `./t265_start.sh` na Jetsonie, sprawdź kabel Ethernet |
+| w `lsusb` jest Intel Myriad | wyjmij i włóż kamerę, tak jest po każdym restarcie RP4 |
+| `ODMOWA STARTU` | auto nie stoi na taśmie albo ktoś zasłania LiDAR |
+| zła data na RP4 | odczekaj ok. 2 minuty |
+| auto buczy i nie rusza | słaba bateria silników |
+| staje przed pustym miejscem | ktoś stoi przy torze, kamera widzi nogi |
+| RP4 się restartuje | za słabe zasilanie, potrzebne 5 V / 3 A |
 
-Do punktów 2–5 wystarczy jako baza **zapisana mapa pokoju z jednego uruchomienia SLAM i globalny Planner Server**. Po uruchomieniu śledzenia można podać kontrolerowi `/track_path` z `oval_reference_path.py`. Przed próbą na torze dopasuj owal do jego rzeczywistego przebiegu.
+Nie uruchamiaj ręcznie `jetracer_bringup.launch.py`, robi to usługa. Drugi egzemplarz walczy o port LiDAR-a. Auto staje samo, gdy przez 0,3 s nie ma komend, odchyłka przekroczy 30 cm albo skan przestanie pasować do mapy.
