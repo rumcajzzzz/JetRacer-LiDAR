@@ -1,4 +1,8 @@
 #!/bin/bash
+if [ "$1" = "stop" ]; then
+  pkill -INT -f "^python3 .*owal_jazda.py" && echo "zatrzymuje" || echo "nic nie jedzie"
+  exit 0
+fi
 export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
 source /opt/ros/jazzy/setup.bash
 for proba in 1 2 3; do
@@ -28,4 +32,4 @@ print('AMCL: x=%.3f y=%.3f yaw=%.1f rozrzut %.1f cm' % (r[0], r[1], r[2], r[3] *
 "
   exit 0
 fi
-timeout $((100 + ${1:-3} * 30)) python3 ~/owal_jazda.py --okrazenia "${1:-3}" 2>&1 | tee /tmp/jazda.out ~/logi/konsola_$(date +%Y%m%d_%H%M%S).txt
+timeout --foreground $((100 + ${1:-3} * 30)) python3 ~/owal_jazda.py --okrazenia "${1:-3}" "${@:2}" 2>&1 | (trap "" INT HUP; exec tee /tmp/jazda.out ~/logi/konsola_$(date +%Y%m%d_%H%M%S).txt)
