@@ -10,6 +10,10 @@ from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import FollowPath
 from nav_msgs.msg import Path
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import LaserScan
+
+import przeszkody as P
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.time import Time
@@ -89,6 +93,10 @@ def main():
     ap.add_argument('--okrazenia', type=float, default=3.0)
     ap.add_argument('--okno', type=float, default=1.8)
     ap.add_argument('--owal', default=os.path.expanduser('~/kalib/owal.json'))
+    ap.add_argument('--przeszkody', type=int, default=1)
+    ap.add_argument('--pas', type=float, default=0.25)
+    ap.add_argument('--mapa', default=os.path.expanduser('~/mapy/pokoj_2026-12-11.yaml'))
+    ap.add_argument('--brama', type=int, default=1)
     args = ap.parse_args()
     o = json.load(open(args.owal))
     pts = stadium(o['CX'], o['CY'], math.radians(o['ANGLE_DEG']), o['R'], o['L'])
@@ -101,6 +109,10 @@ def main():
     TransformListener(buf, node)
     client = ActionClient(node, FollowPath, 'follow_path')
     stop_pub = node.create_publisher(Twist, '/cmd_vel', 10)
+    mapa = P.read_map(args.mapa) if args.przeszkody else None
+    skan = {'msg': None}
+    if args.przeszkody:
+        node.create_subscription(LaserScan, '/scan', lambda m: skan.__setitem__('msg', m), qos_profile_sensor_data)
 
     def lookup(target, source):
         try:
@@ -156,12 +168,20 @@ def main():
 
     t0 = time.monotonic()
     p = None
-    while p is None and time.monotonic() - t0 < 10:
+    while p is None and time.monotonic() - t0 < 30:
         rclpy.spin_once(node, timeout_sec=0.1)
         p = pose()
     if p is None:
         print('brak TF map -> base_link')
         return
+    so = o.get('start_olka')
+    if args.brama and so:
+        dpos = math.hypot(p[0] - so['x'], p[1] - so['y'])
+        dyaw = abs(math.degrees(wrap(p[2] - math.radians(so['yaw_deg']))))
+        print('brama: %.1f cm i %.1f st od miejsca Olka' % (dpos * 100, dyaw), flush=True)
+        if dpos > 0.05 or dyaw > 5:
+            print('ODMOWA STARTU: lokalizacja nie zgadza sie z miejscem Olka (restart AMCL / ustaw auto)')
+            return
     if not client.wait_for_server(timeout_sec=10):
         print('brak serwera follow_path (controller_server)')
         return
@@ -185,6 +205,15 @@ def main():
     logf = open(os.path.expanduser('~/logi/okrazenia_%s.csv' % time.strftime('%Y%m%d_%H%M%S')), 'w')
     logf.write('t,x,y,yaw,cte,okrazenie,skok\n')
 
+    lz = lookup('base_link', 'laser') if args.przeszkody else None
+    if args.przeszkody and lz is None:
+        print('brak TF base_link -> laser')
+        return
+    obstacles = []
+    ob_log = []
+    live_path = os.path.expanduser('~/logi/live.json')
+    last_live = 0.0
+    route = []
     a_i = 0
     extra = ((0 - idx) * direction) % n
     progress = 0
@@ -195,7 +224,10 @@ def main():
     cte_lap = []
     t_lap = time.monotonic()
     try:
-        while progress < args.okrazenia * n + extra:
+        target = int(args.okrazenia * n) + extra
+        end, block = target, None
+        stop_ob, stopped, t_seen = None, False, 0.0
+        while progress < end:
             rclpy.spin_once(node, timeout_sec=0.02)
             p = pose()
             if p is None:
@@ -226,10 +258,59 @@ def main():
                 progress += step
                 idx = best
             cte = math.sqrt(bd)
-            if cte > 0.30:
+            avoid = [ob for ob in obstacles if ob is not block and not ob[5]]
+            if cte > 0.30 + (abs(P.offset_at(progress, avoid)) if avoid else 0.0):
                 print('STOP: odchylka %.0f cm > 30 cm (skok lokalizacji?)' % (cte * 100), flush=True)
                 break
             lap = max(0.0, progress - extra) / n
+            if args.przeszkody and not approach and skan['msg'] is not None:
+                sm = skan['msg']
+                skan['msg'] = None
+                c2, s2 = math.cos(p[2]), math.sin(p[2])
+                pl = P.scan_points(sm.ranges, sm.angle_min, sm.angle_increment, sm.range_min,
+                                   p[0] + c2 * lz[0] - s2 * lz[1], p[1] + s2 * lz[0] + c2 * lz[1],
+                                   p[2] + lz[2], 2.2)
+                det = P.detect(pl, pts, idx, direction, 100, args.pas - 0.05, mapa)
+                if det is not None:
+                    jm = (idx + direction * (det[0] + det[1]) // 2) % n
+                    dm = (det[2] + det[3]) / 2
+                    ob_log.append((round(pts[jm][0] + dm * math.sin(pts[jm][2]), 3),
+                                   round(pts[jm][1] - dm * math.cos(pts[jm][2]), 3), round(lap, 3)))
+                if det is not None and P.update(obstacles, det, progress, args.pas):
+                    ob = obstacles[-1]
+                    print('PRZESZKODA %.2f m przed autem, bok %+.2f..%+.2f m -> wstepnie %s'
+                          % (det[0] * STEP, det[2], det[3],
+                             'STOP (na trajektorii)' if ob[5] else 'objazd %+.2f m' % P.plan_offset(ob)), flush=True)
+                if (stopped and det is not None and abs(progress + det[0] - stop_ob[0]) < 15
+                        and abs(det[2] + det[3]) / 2 <= P.STOP_D + 0.02):
+                    t_seen = time.monotonic()
+                obstacles = P.prune(obstacles, progress)
+                nb = P.finish(obstacles, target)
+                if nb[1] is not None and block is None:
+                    print('START ZAJETY PRZEZ PRZESZKODE: zatrzymanie przed nia', flush=True)
+                end, block = nb
+                if not stopped:
+                    stop_ob = P.next_stop(obstacles, progress)
+                    if stop_ob is not None and stop_ob[0] - P.STOP_GAP >= end - 6:
+                        stop_ob = None
+            if stopped:
+                stop_pub.publish(Twist())
+                if time.monotonic() - t_seen > 2.0:
+                    obstacles = [ob for ob in obstacles if not (ob[5] and abs(ob[0] - stop_ob[0]) < 15)]
+                    print('RUSZAM: trajektoria wolna (przeszkoda usunieta albo przesunieta)', flush=True)
+                    stopped, stop_ob = False, None
+                    last_send = 0.0
+                else:
+                    continue
+            elif stop_ob is not None and progress >= stop_ob[0] - P.STOP_GAP:
+                if gh_future is not None and gh_future.done() and gh_future.result() is not None:
+                    gh_future.result().cancel_goal_async()
+                gh_future = None
+                stop_pub.publish(Twist())
+                stopped, t_seen = True, time.monotonic()
+                print('STOP: przeszkoda na trajektorii (srodek %+.0f cm, %d pomiarow), czekam'
+                      % (100 * P.center(stop_ob), len(stop_ob[6])), flush=True)
+                continue
             now = time.monotonic()
             cte_lap.append(cte)
             logf.write('%.3f,%.4f,%.4f,%.4f,%.4f,%.3f,%.4f\n' % (now - t0, p[0], p[1], p[2], cte, lap, flt['skok']))
@@ -244,9 +325,11 @@ def main():
                 ox, oy, oth = mo
                 oc, osn = math.cos(oth), math.sin(oth)
                 route = list(approach[a_i:])
-                for k in range(win):
+                for k in range(max(3, min(win, (end if stop_ob is None else min(end, stop_ob[0] - P.STOP_GAP)) + 9 - progress))):
                     j = (idx + direction * k) % n
-                    route.append((pts[j][0], pts[j][1], pts[j][2] if direction > 0 else pts[j][2] + math.pi))
+                    off = P.offset_at(progress + k, avoid) if avoid else 0.0
+                    route.append((pts[j][0] + off * math.sin(pts[j][2]), pts[j][1] - off * math.cos(pts[j][2]),
+                                  pts[j][2] if direction > 0 else pts[j][2] + math.pi))
                 path = Path()
                 path.header.frame_id = 'odom_frame'
                 for mx, my, myaw in route:
@@ -264,9 +347,28 @@ def main():
                 goal.goal_checker_id = 'goal_checker'
                 gh_future = client.send_goal_async(goal)
                 last_send = now
+            if now - last_live > 0.3 and route:
+                last_live = now
+                obs_xy = []
+                for ob in obstacles:
+                    for q in range(int(ob[0]), int(ob[1]) + 1, 2):
+                        j = (idx + direction * (q - progress)) % n
+                        for dq in (ob[2], ob[3]):
+                            obs_xy.append((round(pts[j][0] + dq * math.sin(pts[j][2]), 3),
+                                           round(pts[j][1] - dq * math.cos(pts[j][2]), 3)))
+                live = {'t': time.time(), 'lap': round(lap, 3), 'cte': round(cte, 3),
+                        'route': [(round(r[0], 3), round(r[1], 3)) for r in route[::3]],
+                        'obs': obs_xy, 'n_obs': len(obstacles), 'det': ob_log[-30:]}
+                with open(live_path + '.tmp', 'w') as lf:
+                    json.dump(live, lf)
+                os.replace(live_path + '.tmp', live_path)
             if now - last_print > 1.0:
                 print('okrazenie %.2f  odchylka %.1f cm' % (lap, cte * 100), flush=True)
                 last_print = now
+        if cte_lap and laps_done < args.okrazenia:
+            print('OKRAZENIE %d: czas %.1f s, odchylka srednia %.1f cm, max %.1f cm, koniec %.0f cm przed startem'
+                  % (laps_done + 1, time.monotonic() - t_lap, 100 * sum(cte_lap) / len(cte_lap), 100 * max(cte_lap),
+                     (target - progress) * STEP * 100), flush=True)
     except KeyboardInterrupt:
         print('przerwane')
     finally:
@@ -279,6 +381,7 @@ def main():
             stop_pub.publish(z)
             rclpy.spin_once(node, timeout_sec=0.03)
         logf.close()
+        json.dump(ob_log, open(logf.name.replace('okrazenia_', 'przeszkody_').replace('.csv', '.json'), 'w'))
         node.destroy_node()
         rclpy.try_shutdown()
         print('koniec, auto zatrzymane')

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>JetRacer – podgląd na żywo</title>
+<style>
+body{margin:0;font-family:system-ui,Segoe UI,sans-serif;color:#191919;background:#fafafa;display:flex;height:100vh}
+#v{flex:1;position:relative}
+canvas{position:absolute;inset:0}
+#side{width:300px;padding:16px;border-left:1px solid #ddd;background:#fff;overflow:auto;font-size:14px}
+h1{font-size:17px;margin:0 0 12px}
+.row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #f0f0f0}
+.row b{font-variant-numeric:tabular-nums}
+.leg{display:flex;align-items:center;gap:8px;margin:6px 0}
+.sw{width:26px;height:12px;flex:none}
+#ramp{height:12px;margin:4px 0 2px;background:linear-gradient(90deg,#fdeee6,#c2410c);border:1px solid #ddd}
+.ends{display:flex;justify-content:space-between;color:#666;font-size:12px}
+#tip{position:absolute;pointer-events:none;background:#191919;color:#fff;font-size:12px;padding:4px 7px;border-radius:4px;display:none;white-space:nowrap}
+button{margin-top:12px;padding:6px 10px;border:1px solid #ccc;background:#fff;border-radius:4px;cursor:pointer}
+#st{font-weight:600}
+</style>
+</head>
+<body>
+<div id="v"><canvas id="c"></canvas><div id="tip"></div></div>
+<div id="side">
+<h1>JetRacer – podgląd na żywo</h1>
+<div class="row"><span>Stan</span><b id="st">–</b></div>
+<div class="row"><span>Okrążenie</span><b id="lap">–</b></div>
+<div class="row"><span>Odchyłka od trasy</span><b id="cte">–</b></div>
+<div class="row"><span>Pozycja auta (mapa)</span><b id="pos">–</b></div>
+<div class="row"><span>Przeszkody w planie</span><b id="nob">–</b></div>
+<h1 style="margin-top:18px">Mapa kosztów (cały tor)</h1>
+<div id="ramp"></div>
+<div class="ends"><span>niski koszt (daleko)</span><span>wysoki (blisko)</span></div>
+<div class="leg"><span class="sw" style="background:#3b0f06"></span>przeszkoda / ściana (lethal)</div>
+<div class="leg"><span class="sw" style="background:#7c2d12"></span>strefa kolizji obrysu auta</div>
+<h1 style="margin-top:18px">Warstwy</h1>
+<div class="leg"><svg class="sw"><line x1="0" y1="6" x2="26" y2="6" stroke="#666" stroke-width="2" stroke-dasharray="5 3"/></svg>owal – linia środkowa</div>
+<div class="leg"><svg class="sw"><line x1="0" y1="6" x2="26" y2="6" stroke="#aaa" stroke-width="1.5"/></svg>krawędzie pasa ±25 cm</div>
+<div class="leg"><svg class="sw"><line x1="0" y1="6" x2="26" y2="6" stroke="#257de0" stroke-width="3"/></svg>trasa planowana (z objazdem)</div>
+<div class="leg"><svg class="sw"><line x1="0" y1="6" x2="26" y2="6" stroke="#6a4ce2" stroke-width="2"/></svg>przejechany ślad</div>
+<div class="leg"><svg class="sw"><circle cx="13" cy="6" r="2" fill="#191919"/></svg>skan LiDAR</div>
+<div class="leg"><svg class="sw"><circle cx="13" cy="6" r="5" fill="none" stroke="#191919" stroke-width="2"/></svg>przeszkoda wykryta na torze</div>
+<div class="leg"><svg class="sw"><rect x="3" y="1" width="20" height="10" fill="#008a17"/></svg>auto (obrys)</div>
+<button id="rst">Wyczyść ślad</button>
+</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),tip=document.getElementById('tip');
+let cm=null,cmImg=null,cmVer=-1,owal=null,S=null;
+function lerp(a,b,t){return Math.round(a+(b-a)*t)}
+function col(v){
+  if(v===0)return[255,255,255];
+  if(v===255)return[229,229,229];
+  if(v>=100)return[59,15,6];
+  if(v>=99)return[124,45,18];
+  const t=(v-1)/97;return[lerp(253,194,t),lerp(238,65,t),lerp(230,12,t)];
+}
+function buildCm(){
+  const raw=atob(cm.data),off=document.createElement('canvas');off.width=cm.w;off.height=cm.h;
+  const oc=off.getContext('2d'),im=oc.createImageData(cm.w,cm.h);
+  cm.v=new Uint8Array(raw.length);
+  for(let j=0;j<cm.h;j++)for(let i=0;i<cm.w;i++){
+    const v=raw.charCodeAt(j*cm.w+i);cm.v[j*cm.w+i]=v;const c=col(v),p=((cm.h-1-j)*cm.w+i)*4;
+    im.data[p]=c[0];im.data[p+1]=c[1];im.data[p+2]=c[2];im.data[p+3]=255;}
+  oc.putImageData(im,0,0);cmImg=off;
+}
+function stadium(o){
+  const th=o.ANGLE_DEG*Math.PI/180,c=Math.cos(th),s=Math.sin(th),R=o.R,L=o.L,out=[];
+  const loc=[];
+  for(let k=0;k<=40;k++){const t=k/40;loc.push([-L/2+L*t,-R,0]);}
+  for(let k=1;k<=40;k++){const a=-Math.PI/2+Math.PI*k/40;loc.push([L/2+R*Math.cos(a),R*Math.sin(a),a+Math.PI/2]);}
+  for(let k=1;k<=40;k++){const t=k/40;loc.push([L/2-L*t,R,Math.PI]);}
+  for(let k=1;k<=40;k++){const a=Math.PI/2+Math.PI*k/40;loc.push([-L/2+R*Math.cos(a),R*Math.sin(a),a+Math.PI/2]);}
+  for(const[x,y]of loc)out.push([o.CX+c*x-s*y,o.CY+s*x+c*y]);
+  const edge=d=>loc.map(([x,y,a])=>{const nx=Math.sin(a),ny=-Math.cos(a),X=x+d*nx,Y=y+d*ny;return[o.CX+c*X-s*Y,o.CY+s*X+c*Y]});
+  return{mid:out,inn:edge(-0.25),out:edge(0.25)};
+}
+let T={sc:1,ox:0,oy:0,H:0};
+function W2C(x,y){return[(x-T.ox)*T.sc+T.px,(T.oy+T.H-y)*T.sc+T.py]}
+function line(pts,color,w,dash){if(!pts||pts.length<2)return;ctx.beginPath();pts.forEach((p,i)=>{const[a,b]=W2C(p[0],p[1]);i?ctx.lineTo(a,b):ctx.moveTo(a,b)});
+  ctx.strokeStyle=color;ctx.lineWidth=w;ctx.setLineDash(dash||[]);ctx.lineJoin='round';ctx.stroke();ctx.setLineDash([]);}
+function draw(){
+  const r=cv.parentElement.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  cv.width=r.width*dpr;cv.height=r.height*dpr;cv.style.width=r.width+'px';cv.style.height=r.height+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
+  if(!cm||!cm.w){ctx.fillStyle='#666';ctx.font='15px system-ui';ctx.fillText('czekam na mapę kosztów (/costmap)…',20,30);return;}
+  const Wm=cm.w*cm.res,Hm=cm.h*cm.res,sc=Math.min((r.width-20)/Wm,(r.height-20)/Hm);
+  T={sc,ox:cm.ox,oy:cm.oy,H:Hm,px:(r.width-Wm*sc)/2,py:(r.height-Hm*sc)/2};
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(cmImg,T.px,T.py,Wm*sc,Hm*sc);
+  ctx.strokeStyle='#d0d0d0';ctx.lineWidth=1;ctx.fillStyle='#888';ctx.font='11px system-ui';
+  for(let x=Math.ceil(cm.ox);x<cm.ox+Wm;x++){const[a]=W2C(x,0);ctx.beginPath();ctx.moveTo(a,T.py);ctx.lineTo(a,T.py+Hm*sc);ctx.stroke();ctx.fillText('x='+x+' m',a+3,T.py+Hm*sc-4);}
+  for(let y=Math.ceil(cm.oy);y<cm.oy+Hm;y++){const[,b]=W2C(0,y);ctx.beginPath();ctx.moveTo(T.px,b);ctx.lineTo(T.px+Wm*sc,b);ctx.stroke();ctx.fillText('y='+y+' m',T.px+3,b-3);}
+  if(owal){const s=stadium(owal);line(s.inn,'#aaa',1.5);line(s.out,'#aaa',1.5);line(s.mid,'#666',2,[8,5]);}
+  if(!S)return;
+  line(S.trail,'#6a4ce2',2);
+  ctx.fillStyle='#191919';for(const[x,y]of S.scan){const[a,b]=W2C(x,y);ctx.fillRect(a-1.5,b-1.5,3,3);}
+  const L=S.live;
+  if(L&&!L.stary){line(L.route,'#257de0',3.5);
+    for(const[x,y]of(L.obs||[])){const[a,b]=W2C(x,y);ctx.beginPath();ctx.arc(a,b,6,0,7);ctx.strokeStyle='#ffffff';ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle='#191919';ctx.lineWidth=2;ctx.stroke();}}
+  if(S.pose){const[x,y,th]=S.pose,c=Math.cos(th),s=Math.sin(th);
+    const fp=[[0.24,0.10],[0.24,-0.10],[-0.06,-0.10],[-0.06,0.10]].map(([u,v])=>[x+c*u-s*v,y+s*u+c*v]);
+    ctx.beginPath();fp.forEach((p,i)=>{const[a,b]=W2C(p[0],p[1]);i?ctx.lineTo(a,b):ctx.moveTo(a,b)});ctx.closePath();
+    ctx.fillStyle='#008a17';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+    const[a,b]=W2C(x+c*0.24,y+s*0.24),[a2,b2]=W2C(x+c*0.36,y+s*0.36);ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(a2,b2);ctx.strokeStyle='#008a17';ctx.lineWidth=3;ctx.stroke();}
+}
+function setText(id,t){document.getElementById(id).textContent=t}
+async function poll(){
+  try{
+    S=await(await fetch('/stan')).json();
+    if(S.cm_ver!==cmVer){cm=await(await fetch('/cm')).json();cmVer=cm.ver;if(cm.w)buildCm();}
+    const L=S.live,jedzie=L&&!L.stary;
+    setText('st',jedzie?'jazda':'postój');
+    setText('lap',jedzie?L.lap.toFixed(2):'–');setText('cte',jedzie?(L.cte*100).toFixed(1)+' cm':'–');
+    setText('nob',jedzie?String(L.n_obs):'–');
+    setText('pos',S.pose?S.pose[0].toFixed(2)+', '+S.pose[1].toFixed(2)+' m':'brak TF');
+    draw();
+  }catch(e){setText('st','brak połączenia');}
+  setTimeout(poll,250);
+}
+cv.addEventListener('mousemove',e=>{
+  if(!cm||!cm.v)return;const r=cv.getBoundingClientRect(),X=e.clientX-r.left,Y=e.clientY-r.top;
+  const x=(X-T.px)/T.sc+T.ox,y=T.oy+T.H-(Y-T.py)/T.sc,i=Math.floor((x-cm.ox)/cm.res),j=Math.floor((y-cm.oy)/cm.res);
+  if(i<0||j<0||i>=cm.w||j>=cm.h){tip.style.display='none';return;}
+  const v=cm.v[j*cm.w+i];tip.textContent='x '+x.toFixed(2)+'  y '+y.toFixed(2)+' m  ·  koszt '+(v===255?'nieznany':v);
+  tip.style.display='block';tip.style.left=(X+14)+'px';tip.style.top=(Y+14)+'px';});
+cv.addEventListener('mouseleave',()=>tip.style.display='none');
+document.getElementById('rst').onclick=()=>fetch('/reset');
+window.addEventListener('resize',draw);
+fetch('/owal').then(r=>r.json()).then(o=>owal=o);
+poll();
+</script>
+</body>
+</html>
