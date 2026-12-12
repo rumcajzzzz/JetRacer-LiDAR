@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import os
+import signal
 import time
 
 import rclpy
@@ -11,6 +12,7 @@ from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import FollowPath
 from nav_msgs.msg import Path
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
 
 import przeszkody as P
@@ -24,6 +26,9 @@ TAU_S = 0.3
 TURN_RATE = 99.0
 RATE_M = 0.15
 RATE_RAD = math.radians(5.0)
+POSTOJ_S = 2.5
+POSTOJ_M = 0.03
+KAMERA_S = 0.09
 
 
 def stadium(cx, cy, th, r, l):
@@ -104,13 +109,17 @@ def main():
     n = len(pts)
     win = int(args.okno / STEP)
 
-    rclpy.init()
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.default_int_handler)
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node('owal_jazda')
     buf = Buffer()
     TransformListener(buf, node)
     client = ActionClient(node, FollowPath, 'follow_path')
     stop_pub = node.create_publisher(Twist, '/cmd_vel', 10)
     mapa = P.read_map(args.mapa) if args.przeszkody else None
+    profil = P.room_profile(mapa, pts) if args.przeszkody else None
+    pole = P.wall_field(mapa) if args.przeszkody else None
     skan = {'msg': None}
     if args.przeszkody:
         node.create_subscription(LaserScan, '/scan', lambda m: skan.__setitem__('msg', m), qos_profile_sensor_data)
@@ -120,9 +129,9 @@ def main():
             kam['msg'], kam['t'] = m, time.monotonic()
         node.create_subscription(LaserScan, '/camera_scan', on_kam, qos_profile_sensor_data)
 
-    def lookup(target, source):
+    def lookup(target, source, when=None):
         try:
-            t = buf.lookup_transform(target, source, Time(), Duration(seconds=0.2))
+            t = buf.lookup_transform(target, source, when or Time(), Duration(seconds=0.0 if when else 0.2))
         except Exception:
             return None
         q = t.transform.rotation
@@ -171,6 +180,10 @@ def main():
         if po is None or flt['om'] is None:
             return None
         return to_map(po, flt['om'])
+
+    def pose_at(stamp, shift):
+        po = lookup('odom_frame', 'base_link', Time.from_msg(stamp) + Duration(seconds=shift))
+        return None if po is None else to_map(po, flt['om'])
 
     t0 = time.monotonic()
     p = None
@@ -229,7 +242,8 @@ def main():
         kf = kam['msg'] is not None and time.monotonic() - kam['t'] < 1.0
         print('kamera: %s' % ('skan %s' % ('OK' if kf else 'BRAK DANYCH') if lk else 'brak TF t265_skan, tylko LiDAR'), flush=True)
     n_kam = 0
-    k_prev = None
+    surowe = []
+    k_prev = []
     obstacles = []
     ob_log = []
     live_path = os.path.expanduser('~/logi/live.json')
@@ -243,6 +257,7 @@ def main():
     last_print = 0.0
     gh_future = None
     cte_lap = []
+    postoj = None
     t_lap = time.monotonic()
     try:
         target = int(args.okrazenia * n) + extra
@@ -287,42 +302,51 @@ def main():
             if args.przeszkody and not approach and skan['msg'] is not None:
                 sm = skan['msg']
                 skan['msg'] = None
-                c2, s2 = math.cos(p[2]), math.sin(p[2])
+                ps = pose_at(sm.header.stamp, sm.scan_time / 2) or p
+                c2, s2 = math.cos(ps[2]), math.sin(ps[2])
                 pl = P.scan_points(sm.ranges, sm.angle_min, sm.angle_increment, sm.range_min,
-                                   p[0] + c2 * lz[0] - s2 * lz[1], p[1] + s2 * lz[0] + c2 * lz[1],
-                                   p[2] + lz[2], 2.2)
+                                   ps[0] + c2 * lz[0] - s2 * lz[1], ps[1] + s2 * lz[0] + c2 * lz[1],
+                                   ps[2] + lz[2], 2.2)
                 pc = []
                 km = kam['msg']
                 if lk is not None and km is not None and time.monotonic() - kam['t'] < 0.3:
+                    pk = pose_at(km.header.stamp, -KAMERA_S) or p
+                    c3, s3 = math.cos(pk[2]), math.sin(pk[2])
                     pc = P.scan_points(km.ranges, km.angle_min, km.angle_increment, km.range_min,
-                                       p[0] + c2 * lk[0] - s2 * lk[1], p[1] + s2 * lk[0] + c2 * lk[1],
-                                       p[2] + lk[2], km.range_max + 0.01)
+                                       pk[0] + c3 * lk[0] - s3 * lk[1], pk[1] + s3 * lk[0] + c3 * lk[1],
+                                       pk[2] + lk[2], km.range_max + 0.01)
                     n_kam += 1
+                surowe.append((sm, km if pc else None, p, flt['om'], round(lap, 3)))
                 hl = P.hits_of(pl, pts, idx, direction, 100, args.pas - 0.05, mapa, 0)
                 hc = P.hits_of(pc, pts, idx, direction, 100, args.pas - 0.05, mapa, 1) if pc else []
-                det, tags = P.cluster(hl + hc)
-                src = 'lk' if tags == {0, 1} else ('k' if tags == {1} else 'l')
-                if det is not None and src == 'k':
-                    a0 = progress + det[0]
-                    if k_prev is None or abs(a0 - k_prev) > 6:
-                        det = P.cluster(hl)[0]
-                        src = 'l'
-                    k_prev = a0
-                else:
-                    k_prev = None
-                if det is not None:
+                if hl or hc:
+                    wl, kor = P.align(pl, (ps[0], ps[1]), mapa, pole)
+                    hl = P.hits_of(pl, pts, idx, direction, 100, args.pas - 0.05, mapa, 0, wl)
+                    hc = P.hits_of(pc, pts, idx, direction, 100, args.pas - 0.05, mapa, 1,
+                                   P.move(pc, (ps[0], ps[1]), kor)) if pc else []
+                k_now = []
+                for det, tags in P.merge_all(hl, hc):
+                    src = 'lk' if tags == {0, 1} else ('k' if tags == {1} else 'l')
+                    if src == 'k':
+                        a0 = progress + det[0]
+                        k_now.append(a0)
+                        if not any(abs(a0 - b0) <= 6 for b0 in k_prev):
+                            continue
                     jm = (idx + direction * (det[0] + det[1]) // 2) % n
                     dm = (det[2] + det[3]) / 2
                     ob_log.append((round(pts[jm][0] + dm * math.sin(pts[jm][2]), 3),
                                    round(pts[jm][1] - dm * math.cos(pts[jm][2]), 3), round(lap, 3), src))
-                if det is not None and P.update(obstacles, det, progress, args.pas):
-                    ob = obstacles[-1]
-                    print('PRZESZKODA %.2f m przed autem, bok %+.2f..%+.2f m [%s] -> wstepnie %s'
-                          % (det[0] * STEP, det[2], det[3], {'l': 'lidar', 'k': 'kamera', 'lk': 'lidar+kamera'}[src],
-                             'STOP (na trajektorii)' if ob[5] else 'objazd %+.2f m' % P.plan_offset(ob)), flush=True)
-                if (stopped and det is not None and abs(progress + det[0] - stop_ob[0]) < 15
-                        and abs(det[2] + det[3]) / 2 <= P.STOP_D + 0.02):
-                    t_seen = time.monotonic()
+                    if P.update(obstacles, det, progress, args.pas,
+                                lambda off, a, b: P.fits(profil, idx, direction, off, a, b)):
+                        ob = obstacles[-1]
+                        print('PRZESZKODA %.2f m przed autem, bok %+.2f..%+.2f m [%s] -> wstepnie %s'
+                              % (det[0] * STEP, det[2], det[3],
+                                 {'l': 'lidar', 'k': 'kamera', 'lk': 'lidar+kamera'}[src],
+                                 'STOP (na trajektorii)' if ob[5] else 'objazd %+.2f m' % P.plan_offset(ob)), flush=True)
+                    if (stopped and abs(progress + det[0] - stop_ob[0]) < 15
+                            and abs(det[2] + det[3]) / 2 <= P.STOP_D + 0.02):
+                        t_seen = time.monotonic()
+                k_prev = k_now
                 obstacles = P.prune(obstacles, progress)
                 nb = P.finish(obstacles, target)
                 if nb[1] is not None and block is None:
@@ -333,6 +357,7 @@ def main():
                     if stop_ob is not None and stop_ob[0] - P.STOP_GAP >= end - 6:
                         stop_ob = None
             if stopped:
+                postoj = None
                 stop_pub.publish(Twist())
                 if time.monotonic() - t_seen > 2.0:
                     obstacles = [ob for ob in obstacles if not (ob[5] and abs(ob[0] - stop_ob[0]) < 15)]
@@ -351,6 +376,11 @@ def main():
                       % (100 * P.center(stop_ob), len(stop_ob[6])), flush=True)
                 continue
             now = time.monotonic()
+            if postoj is None or math.hypot(p[0] - postoj[0], p[1] - postoj[1]) > POSTOJ_M:
+                postoj = (p[0], p[1], now)
+            elif now - postoj[2] > POSTOJ_S:
+                print('STOP: auto nie rusza sie od %.1f s mimo gazu (zablokowane?)' % POSTOJ_S, flush=True)
+                break
             cte_lap.append(cte)
             logf.write('%.3f,%.4f,%.4f,%.4f,%.4f,%.3f,%.4f\n' % (now - t0, p[0], p[1], p[2], cte, lap, flt['skok']))
             if int(lap) > laps_done:
@@ -426,6 +456,12 @@ def main():
                 ns[d[3]] = ns.get(d[3], 0) + 1
             print('kamera uzyta w %d cyklach; wykrycia: lidar %d, kamera %d, oba %d'
                   % (n_kam, ns.get('l', 0), ns.get('k', 0), ns.get('lk', 0)))
+        if surowe:
+            with open(logf.name.replace('okrazenia_', 'skany_').replace('.csv', '.json'), 'w') as f:
+                for a, b, q, om, lap in surowe:
+                    f.write(json.dumps([lap, q, om] + [None if m is None else [
+                        m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, m.scan_time, m.angle_min, m.angle_increment,
+                        [round(x, 3) if math.isfinite(x) else 0 for x in m.ranges]] for m in (a, b)]) + '\n')
         json.dump(ob_log, open(logf.name.replace('okrazenia_', 'przeszkody_').replace('.csv', '.json'), 'w'))
         node.destroy_node()
         rclpy.try_shutdown()

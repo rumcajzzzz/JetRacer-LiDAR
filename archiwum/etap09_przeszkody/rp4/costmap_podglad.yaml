@@ -1,0 +1,36 @@
+costmap:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: base_link
+    update_frequency: 2.0
+    publish_frequency: 1.0
+    transform_tolerance: 0.5
+    resolution: 0.03
+    rolling_window: false
+    track_unknown_space: false
+    always_send_full_costmap: true
+    footprint: "[[0.24, 0.10], [0.24, -0.10], [-0.06, -0.10], [-0.06, 0.10]]"
+    width: 7
+    height: 4
+    origin_x: -0.657
+    origin_y: -1.222
+    plugins: ["obstacle_layer", "inflation_layer"]
+    obstacle_layer:
+      plugin: "nav2_costmap_2d::ObstacleLayer"
+      enabled: true
+      observation_sources: scan
+      scan:
+        topic: /scan
+        data_type: "LaserScan"
+        clearing: true
+        marking: true
+        max_obstacle_height: 2.0
+        raytrace_max_range: 3.0
+        raytrace_min_range: 0.0
+        obstacle_max_range: 2.5
+        obstacle_min_range: 0.15
+        inf_is_valid: false
+    inflation_layer:
+      plugin: "nav2_costmap_2d::InflationLayer"
+      cost_scaling_factor: 15.0
+      inflation_radius: 0.14
